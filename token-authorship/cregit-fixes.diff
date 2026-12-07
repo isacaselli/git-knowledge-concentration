@@ -1,0 +1,116 @@
+diff --git a/generate_dataset/generate_dataset.py b/generate_dataset/generate_dataset.py
+index 2a00f3c..5aa47c5 100644
+--- a/generate_dataset/generate_dataset.py
++++ b/generate_dataset/generate_dataset.py
+@@ -139,6 +139,10 @@ def skip_literal(token_value: str, reader: SourceReader) -> str:
+             while ch is not None and is_ws(ch):
+                 text += ch
+                 ch = reader.read_char()
++        # The whitespace loop above can exhaust the reader; re-check for EOF
++        # before using ch, otherwise `text += ch` raises TypeError on None.
++        if ch is None:
++            break
+         if not is_ws(ch) and is_ws(cT):
+             while token_value and is_ws(cT):
+                 cT, token_value = consume(token_value)
+@@ -349,6 +353,16 @@ def main():
+     parser.add_argument(
+         "--persons-db", required=True, help="Path to persons.db (Step 6 output)"
+     )
++    parser.add_argument(
++        "--original-db",
++        default="",
++        help=(
++            "Path to <name>-original.db (Step 3 output). Required for the "
++            "footer_* columns: blobExec rewrites commit messages in the cregit "
++            "repo, replacing trailers with 'Former-commit-id', so cregit.db "
++            "holds no real trailers. Without this the footer_* columns are empty."
++        ),
++    )
+     parser.add_argument("--output", required=True, help="Output Parquet file path")
+     parser.add_argument(
+         "--repo-name",
+@@ -467,6 +481,22 @@ def main():
+     con.execute(f"CALL sqlite_attach('{args.cregit_db}')")
+     con.execute(f"CALL sqlite_attach('{args.persons_db}')")
+ 
++    # Trailers live in the ORIGINAL repo's commit messages. Attach that database
++    # under its own name: `footers` and `commits` exist in both databases, and a
++    # bare sqlite_attach would collide.
++    if args.original_db:
++        orig = args.original_db.replace("'", "''")
++        con.execute(f"ATTACH '{orig}' AS origdb (TYPE SQLITE, READ_ONLY)")
++        footer_source = "origdb.footers"
++        footer_join = "coalesce(m.originalcid, c.cid)"
++    else:
++        logger.warning(
++            "--original-db not given: footer_* columns will be empty "
++            "(cregit.db carries Former-commit-id, not the original trailers)"
++        )
++        footer_source = "footers"
++        footer_join = "c.cid"
++
+     query = f"""
+         COPY (
+             SELECT
+@@ -511,8 +541,8 @@ def main():
+                 coalesce(ftr.footer_mentored_by, [])         AS footer_mentored_by,
+                 coalesce(ftr.footer_assisted_by, [])        AS footer_assisted_by,
+                 coalesce(ftr.footer_thanks_to, [])           AS footer_thanks_to,
+-                coalesce(ftr.footer_personids, [])           AS footer_personids,
+-                coalesce(ftr.footer_person_names, [])        AS footer_person_names
++                coalesce(ftrp.footer_personids, [])          AS footer_personids,
++                coalesce(ftrp.footer_person_names, [])       AS footer_person_names
+ 
+             FROM token_map t
+             JOIN commits c                ON t.commit_sha = c.cid
+@@ -536,20 +566,31 @@ def main():
+                     list(f.value ORDER BY f.idx) FILTER (WHERE LOWER(f.key) = 'mentored-by')         AS footer_mentored_by,
+                     list(f.value ORDER BY f.idx) FILTER (WHERE LOWER(f.key) = 'assisted-by')         AS footer_assisted_by,
+                     list(f.value ORDER BY f.idx) FILTER (WHERE LOWER(f.key) = 'thanks-to')           AS footer_thanks_to,
++                    NULL                                                                             AS _unused
++                FROM {footer_source} f
++                GROUP BY f.cid
++            ) ftr ON {footer_join} = ftr.cid
++            LEFT JOIN (
++                -- Person resolution is aggregated separately: joining `emails`
++                -- inside the block above multiplies the footer rows (emails has
++                -- one row per name/address pair), which duplicated every trailer
++                -- value in the lists.
++                SELECT
++                    f.cid,
+                     list(DISTINCT fe.personid ORDER BY fe.personid)
+                         FILTER (WHERE fe.personid IS NOT NULL)                                           AS footer_personids,
+                     list(DISTINCT coalesce(fpn.personname, fe.personid)
+                         ORDER BY coalesce(fpn.personname, fe.personid))
+                         FILTER (WHERE coalesce(fpn.personname, fe.personid) IS NOT NULL)                AS footer_person_names
+-                FROM footers f
++                FROM {footer_source} f
+                 LEFT JOIN emails fe
+-                    ON fe.emailaddr = coalesce(
+-                        regexp_extract(f.value, '<([^>]+)>', 1),
+-                        regexp_extract(f.value, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{{2,}}', 1)
+-                    )
++                    ON fe.emailaddr = nullif(coalesce(
++                        nullif(regexp_extract(f.value, '<([^>]+)>', 1), ''),
++                        nullif(regexp_extract(f.value, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{{2,}}', 0), '')
++                    ), '')
+                 LEFT JOIN persons fpn ON fe.personid = fpn.personid
+                 GROUP BY f.cid
+-            ) ftr ON c.cid = ftr.cid
++            ) ftrp ON {footer_join} = ftrp.cid
+ 
+             ORDER BY t.file_path, t.token_index
+         ) TO '{output_path}'
+diff --git a/run_pipeline_process.sh b/run_pipeline_process.sh
+index fe2af75..2fd0155 100755
+--- a/run_pipeline_process.sh
++++ b/run_pipeline_process.sh
+@@ -423,6 +423,7 @@ if [ -n "$PYTHON" ] && "$PYTHON" -c 'import duckdb' 2>/dev/null; then
+   --source-dir "$REPO_PATH_ORIGINAL" \
+   --cregit-db  "$DB_PATH_CREGIT" \
+   --persons-db "$DB_PATH_PERSONS" \
++  --original-db "$DB_PATH_ORIGINAL" \
+   --output     "$DATASET_PATH" \
+   --repo-name  "$REPO_NAME" \
+   --verbose

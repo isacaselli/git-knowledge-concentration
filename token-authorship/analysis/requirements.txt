@@ -1,0 +1,7 @@
+duckdb==1.5.5
+pandas>=2.2
+matplotlib>=3.8
+jupyterlab>=4.0
+jupytext>=1.19
+nbconvert>=7.17
+openpyxl

@@ -1,0 +1,222 @@
+% Test version of the poster with the layout from demo_poster_novo.svg.
+% Compile with: pdflatex poster_novo.tex (twice). Does not replace poster.tex.
+% Grid: A1, 18 mm margins, 2 columns of 273 mm with a 12 mm gap.
+% Palette: #F3EFEA (panels), #AE4029 (data), #292522 (text).
+% Fonts: Libertinus Sans throughout, as in the IME template.
+\documentclass{article}
+\pdfminorversion=7
+\usepackage[a1paper,portrait,margin=18mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[brazilian]{babel}
+\usepackage[mono=false]{libertinus}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[scale=.85]{sourcecodepro}
+\usepackage[poster]{tcolorbox}
+\usepackage{qrcode,microtype,csquotes}
+\usetikzlibrary{arrows.meta}
+\usepackage[hidelinks,pdftitle={Você depende do Git. E o Git, de quem?},pdfauthor={Isabella Caselli}]{hyperref}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\graphicspath{{./}{monografia/poster/}{poster/}}
+
+\definecolor{paper}{HTML}{FFFEFA}
+\definecolor{panel}{HTML}{F3EFEA}
+\definecolor{accent}{HTML}{AE4029}
+\definecolor{ink}{HTML}{292522}
+\definecolor{gitOrange}{HTML}{E95437}
+\definecolor{bargray}{HTML}{AAA49E}
+\definecolor{rulegray}{HTML}{C9C0B7}
+\definecolor{muted}{HTML}{71675E}
+\pagecolor{paper}
+
+\newcommand{\sz}[2]{\fontsize{#1}{#2}\selectfont}
+% Type scale from the design notes (pt)
+\newcommand{\eyebrow}[1]{{\sz{20}{24}\bfseries\color{accent}#1\par}}
+\newcommand{\headline}[1]{{\raggedright\sz{35}{41}\bfseries\color{ink}#1\par}}
+\newcommand{\subhead}[1]{{\raggedright\sz{28}{33}\bfseries\color{ink}#1\par}}
+\newcommand{\body}{\sz{22}{28}\raggedright\color{ink}}
+\newcommand{\smallnote}{\sz{18}{23}\raggedright\color{muted}}
+\newcommand{\bignum}[1]{{\sz{72}{74}\bfseries\color{accent}#1\par}}
+\newcommand{\sectionrule}{\par\vspace{11mm}{\color{rulegray}\hrule height .6pt}\vspace{10mm}}
+
+\tcbset{flat/.style={enhanced,sharp corners,frame hidden,boxrule=0pt,boxsep=0pt,
+  top=0mm,bottom=0mm,left=0mm,right=0mm,colback=paper,coltext=ink,
+  before upper={\body}},
+  panel/.style={flat,left=12mm,right=12mm,top=11mm,bottom=10mm,colback=panel}}
+
+% One icon, one lesson for each contribution observation.
+\newcommand{\observacao}[3]{%
+  \begin{minipage}[t]{18mm}\vspace{0pt}\centering
+    \begin{tikzpicture}[x=1mm,y=1mm,draw=accent,line width=2pt,line cap=round,line join=round]
+      \path[use as bounding box] (-8,-8) rectangle (8,8);
+      \draw (0,0) circle (8mm);
+      \begin{scope}[scale=.7]#1\end{scope}
+    \end{tikzpicture}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{\dimexpr\linewidth-24mm\relax}\vspace{0pt}
+    {\sz{25}{29}\raggedright\bfseries #2\par}
+    \vspace{1mm}
+    {\body #3\par}
+  \end{minipage}\par}
+
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+\emergencystretch=3em
+
+\begin{document}
+\noindent\begin{tcbposter}[poster={columns=2,rows=100,colspacing=12mm,rowspacing=0mm,height=\dimexpr\textheight-1mm\relax}]
+
+% Header
+\posterbox[flat]{column=1,span=2,row=1}{
+  {\sz{20}{24}\bfseries IME — USP \hfill \mdseries CIÊNCIA DA COMPUTAÇÃO\quad /\quad TCC 2026\par}
+  \vspace{4mm}{\color{gitOrange}\hrule height 1.2mm}\vspace{9mm}
+  {\sz{74}{80}\color{ink}Você depende do Git. E o Git, de quem?\hfill\raisebox{-.1em}{\includegraphics[height=32mm]{git-simbolo.pdf}}\par}
+  \vspace{5mm}
+  {\sz{32}{38}\color{accent}Uma análise sobre autoria e concentração de conhecimento no Git\par}
+  \vspace{4mm}
+  {\sz{24}{30}Para entender de quem o Git depende, o estudo compara a autoria de seu código à de \textbf{outros 80 projetos} e acompanha uma contribuição da autora, da proposta à revisão pela comunidade.\par}
+  \vspace{4mm}
+  {\sz{22}{27}\textbf{Isabella Caselli}\quad ·\quad Orientação de Paulo Meirelles e Arthur Pilone\par}
+  \vspace{5mm}{\color{rulegray}\hrule height .6pt}
+}
+
+% Frente 1
+\posterbox[panel]{column=1,row=17,rowspan=69}{
+  \eyebrow{01\quad /\quad AUTORIA, INTEGRAÇÃO E REVISÃO}
+  \vspace{5mm}\headline{Autoria entre as mais distribuídas,\\ mas integração nas mãos de uma só pessoa}
+  \vspace{10mm}
+  \subhead{Como a autoria se distribui pelos arquivos?}
+  \vspace{4mm}
+  Em cada arquivo com mais de um commit, quantos autores reúnem mais da metade das linhas? Em comparação com outros 80 projetos, todos medidos com o repositório inteiro, o Git é o \textbf{4º com menos arquivos dominados por um único autor}.\par
+  \vspace{11mm}
+  % Table 3.1: the median excludes Git. Values are per class.
+  \begin{tikzpicture}[x=.01\linewidth,y=1mm,every node/.style={inner sep=0pt,font=\sz{22}{26},text=ink}]
+    \node[anchor=west,font=\bfseries\sz{19}{23}] at (0,74) {Autores};
+    \node[anchor=east,font=\bfseries\sz{19}{23},text=accent] at (76,74) {Git};
+    \node[anchor=east,align=right,font=\bfseries\sz{19}{23}] at (100,74) {Mediana dos\\80 projetos};
+    \foreach \nome/\git/\med/\a/\b/\y in
+      {1/70.57/90.13/{70,57}/{90,13}/54,2/18.10/9.26/{18,10}/{9,26}/38,3 a 5/10.28/.88/{10,28}/{0,88}/22,6 ou mais/1.05/0/{1,05}/{0,00}/6}{
+      \node[anchor=west] at (0,\y) {\nome};
+      \fill[accent] (17,\y+.6) rectangle ++({.42*\git},3.4);
+      \fill[bargray] (17,\y-.6) rectangle ++({.42*\med},-3.4);
+      \node[anchor=east,text=accent,font=\bfseries\sz{22}{26}] at (76,\y) {\a\%};
+      \node[anchor=east] at (100,\y) {\b\%};
+    }
+  \end{tikzpicture}\par
+  \vspace{8mm}
+  Só pandas, opensearch e Python têm menos arquivos com um autor dominante, e nenhum projeto tem tanta autoria comunitária (6 autores ou mais).\par
+  \sectionrule
+  \subhead{E quem integra o código ao repositório?}
+  \vspace{6mm}
+  \begin{minipage}[t]{.48\linewidth}
+    \raggedright\bignum{89,9\%}
+    \vspace{1mm}
+    dos commits foram aplicados por um só mantenedor, Junio C Hamano.\par
+  \end{minipage}\hfill
+  \begin{minipage}[t]{.48\linewidth}
+    \raggedright\bignum{1,24}
+    \vspace{1mm}
+    pessoa efetiva na integração, contra cerca de 55 na autoria por linha.\par
+  \end{minipage}\par
+  \vspace{8mm}
+  Um só committer supera metade dos commits em todos os anos, de 2005 a 2026.\par
+  \vspace{7mm}
+  \textbf{Revisão.} O crédito \mbox{\texttt{Reviewed-by}} nomeia 117 pessoas, mas aparece em só 3,55\% dos commits sem merge. O restante da revisão fica na lista de e-mail.\par
+  \sectionrule
+  \subhead{Quanto o recorte pesa no Pony Factor?}
+  \vspace{4mm}
+  Autores necessários para superar metade das linhas em 3 recortes do Git.\par
+  \vspace{13mm}
+  \begin{tikzpicture}[x=.01\linewidth,y=1mm,every node/.style={inner sep=0pt,font=\sz{21}{25},text=ink}]
+    \draw[rulegray,line width=.8pt] (0,0) -- (100,0);
+    \foreach \x/\valor/\rotulo in {17/23/{Repositório inteiro},50/15/{Sem as traduções},83/13/{Só código-fonte}}{
+      \fill[accent] (\x-9,0) rectangle (\x+9,{1.9*\valor});
+      \node[above=2mm,font=\bfseries\sz{36}{40}] at (\x,{1.9*\valor}) {\valor};
+      \node[below=3mm] at (\x,0) {\rotulo};
+    }
+  \end{tikzpicture}\par
+  \vspace{13mm}
+  {\body Código-fonte: sem traduções, testes, documentação, subprojetos e bibliotecas externas. As traduções somam 30,9\% das linhas e põem 7 tradutores entre os 15 maiores autores.\par}
+}
+
+% Frente 2
+\posterbox[panel]{column=2,row=17,rowspan=34}{
+  \eyebrow{02\quad /\quad PESSOAS E EMPRESAS}
+  \vspace{5mm}\headline{Contar tokens não muda a concentração;\\ por empresa, pouco é identificável}
+  \vspace{10mm}
+  \begin{minipage}[t]{.48\linewidth}
+    \raggedright\bignum{13\,\tikz[baseline=-.55ex]\draw[accent,line width=4pt,-{Stealth[length=11pt,width=14pt]}] (0,0) -- (14mm,0);\,12}
+    \vspace{1mm}
+    pessoas no Pony Factor, por linha e por token\par
+  \end{minipage}\hfill
+  \begin{minipage}[t]{.48\linewidth}
+    \raggedright\bignum{21,4\%}
+    \vspace{1mm}
+    do código ligado a empresas; em comparação, 3 subsistemas do kernel variam de 59,3\% a 97,9\%\par
+  \end{minipage}\par
+  \vspace{8mm}
+  As 12 pessoas que escrevem metade do código usam endereço corporativo em só 10,2\% dos seus tokens.\par
+  \sectionrule
+  \subhead{Quem concentra os tokens corporativos?}
+  \vspace{3mm}
+  {\smallnote Participação das 4 maiores organizações dentro dos 21,4\% ligados a empresas.\par}
+  \vspace{8mm}
+  % Excerpt of Figure 4.2 of the monograph, same denominator.
+  \begin{tikzpicture}[x=.01\linewidth,y=1mm,every node/.style={anchor=west,inner sep=0pt,font=\sz{22}{26},text=ink}]
+    \foreach \nome/\pct/\valor/\tom/\y in
+      {Google/30.7/{30,7}/accent/36,Microsoft/28.9/{28,9}/accent/24,Linux Foundation/6.9/{6,9}/bargray/12,ETH Zurich/2.8/{2,8}/bargray/0}{
+      \node at (0,\y) {\nome};
+      \fill[\tom] (32,\y-2.6) rectangle ++({1.75*\pct},5.2);
+      \node[anchor=east] at (100,\y) {\valor\%};
+    }
+  \end{tikzpicture}\par
+  \vspace{8mm}
+  Google e Microsoft (com o GitHub) somam \textbf{59,6\% dos tokens corporativos} e 12,7\% do total.\par
+}
+
+% Frente 3
+\posterbox[panel]{column=2,row=52,rowspan=34}{
+  \eyebrow{03\quad /\quad EXPERIÊNCIA DE CONTRIBUIÇÃO}
+  \vspace{5mm}\headline{Contribuir para ver o que o repositório\\ não registra}
+  \vspace{10mm}
+  As frentes 1 e 2 medem o histórico. Para observar a revisão, que acontece na lista de e-mail, a autora implementou a condição \texttt{hostname:} de \mbox{\texttt{includeIf}}, integrada ao Git.\par
+  \vspace{7mm}
+  \textbf{A autora retomou uma discussão de 51 mensagens de 2024, creditada nos commits. Já a revisão de 2026, de Jeff King e Junio C Hamano, não deixou nenhum \mbox{\texttt{Reviewed-by}}.}\par
+  \vspace{12mm}
+  {\sz{26}{31}\bfseries\color{accent}O QUE ESSA EXPERIÊNCIA ENSINA A QUEM COMEÇA?\par}
+  \vspace{11mm}
+  \observacao{\draw[rounded corners=1mm] (-6,-3)--(-6,4)--(6,4)--(6,-3)--(-1,-3)--(-4,-6)--(-4,-3)--cycle;}
+    {Não hesite em interagir na mailing list}
+    {A lista revelou uma proposta anterior e evitou trabalho duplicado.}
+  \vspace{11mm}
+  \observacao{\draw (-6,4)--(-6,-4)--(3,-4); \draw (-4,6) rectangle (6,-2); \draw (-2,3.5)--(4,3.5) (-2,1)--(2,1);}
+    {Se atente à documentação sobre começar a contribuir}
+    {Suas instruções são cobradas na revisão.}
+  \vspace{11mm}
+  \observacao{\draw (-3.5,0)--(-1,-2.6)--(4,3);}
+    {Alinhar comunicação}
+    {Mensagens claras, que justificam as decisões, mostram domínio do assunto e são valorizadas pela comunidade.}
+}
+
+% Conclusion
+\posterbox[flat]{column=1,span=2,row=87}{
+  {\color{accent}\hrule height 1.2mm}\vspace{5mm}
+  \eyebrow{CONCLUSÃO}
+  \vspace{6mm}
+  {\sz{26}{32}Em comparação com outros 80 projetos, \textbf{a autoria do Git está entre as 4 mais distribuídas, mas J. C Hamano integra 90\% dos commits}, organização no modelo do \enquote{ditador benevolente}. As métricas de autoria não enxergam esse papel nem a revisão, que acontece na lista de email. As métricas mudam conforme o recorte, a exemplo do próprio Pony Factor, que muda conforme se incluem traduções e testes.\par}
+  \vspace{7mm}
+  {\sz{28}{34}O conhecimento de um projeto não se expressa só na escrita do código, mas também nas revisões e na integração.\par}
+}
+
+% Footer
+\posterbox[flat]{column=1,span=2,above=bottom}{
+  {\color{rulegray}\hrule height .6pt}\vspace{4mm}
+  \begin{minipage}{.85\linewidth}
+    {\sz{22}{27}\bfseries Contribuição incorporada ao repositório do Git\par}
+    {\sz{19}{24}\color{muted}\url{https://github.com/git/git/commit/2526487566}\par}
+    {\sz{16}{20}\color{muted}\href{https://git-scm.com/community/logos}{Símbolo do Git por Jason Long} · \href{https://creativecommons.org/licenses/by/3.0/}{CC BY 3.0}\par}
+  \end{minipage}\hfill
+  \qrcode[height=28mm]{https://github.com/git/git/commit/25264875663a6c286a62991f358fa18b807858b3}
+}
+\end{tcbposter}
+\end{document}

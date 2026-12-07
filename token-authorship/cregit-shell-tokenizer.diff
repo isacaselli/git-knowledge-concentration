@@ -1,0 +1,4936 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 4b82fe1..fb70a0e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -74,6 +74,9 @@ jobs:
+       - name: Build & test Rust tokenizer (rust_tokenizer)
+         run: devenv shell -- bash -c 'cd tokenize/rustTokenizer && make && make test'
+ 
++      - name: Test shell tokenizer (sh_tokenizer.py)
++        run: devenv shell -- bash -c 'cd tokenize/shTokenizer && python3 -m unittest discover -s tests'
++
+       - name: Perl tests (prove)
+         run: devenv shell -- bash -c 'prove tokenize/t tokenizeByBlobId/t blameRepo/t prettyPrint/t'
+ 
+diff --git a/README.md b/README.md
+index 77a7921..78324e2 100644
+--- a/README.md
++++ b/README.md
+@@ -39,7 +39,7 @@ activates automatically whenever you `cd` in, and typing `devenv shell` is no
+ longer needed.
+ 
+ By default only C files (`'\.[ch]$'`) are tokenized; pass `--mask` for other
+-languages (C, C++, Java, Rust and m4 are supported). The browsable per-file
++languages (C, C++, Java, Rust, m4 and sh are supported). The browsable per-file
+ HTML views land in the sibling directory `../cregit-files/html`. See
+ [How to use](#how-to-use) for all flags and outputs.
+ 
+@@ -85,6 +85,7 @@ This builds, in dependency order:
+ | ------------------------------------------------------------- | ------------------- | ------------------------- |
+ | `tokenize/srcMLtoken/srcml2token`                              | C++ transcoder      | gcc + xerces-c            |
+ | `tokenize/rustTokenizer` binary                                | Rust tokenizer      | cargo                     |
++| `tokenize/shTokenizer/sh_tokenizer.py` (no build step)         | sh tokenizer        | python3 + tree-sitter-bash |
+ | `blobExec/target/scala-2.13/blobExec-0.1.0-assembly.jar`       | tokenization driver | sbt, JDK 21               |
+ | `{slickGitLog,persons,remapCommits}/target/scala-2.10/*-one-jar.jar` | history / persons / remap tools | sbt 0.13, JDK 8 |
+ 
+@@ -151,15 +152,18 @@ Flags (see `./run_pipeline_process.sh --help` for the full list):
+ | `--repo-url`          | git URL or local path of the repository to process         | **required**                     |
+ | `--repo-name`         | short name prefixed to the output files                    | derived from `--repo-url`        |
+ | `--commit-url`        | base URL for commit links in the generated HTML            | `<repo-url minus .git>/commit/`  |
+-| `--mask`              | regex of files to tokenize (C, C++, Java, Rust, m4); quote it | `'\.[ch]$'`                   |
++| `--mask`              | regex of files to tokenize (C, C++, Java, Rust, m4, sh); quote it | `'\.[ch]$'`               |
+ | `--work`              | working/output directory                                   | `../cregit-files`                |
+ | `--mode` / `--shards` | tokenizer walk mode / shard count for `sharded`            | `pipeline` / `4`                 |
+ | `--jobs`              | concurrent blame/HTML processes                            | `CREGIT_JOBS` or up to `4` CPUs  |
++| `--sh-strings`        | sh strings and heredoc bodies: one token per word (`word`) or per string (`single`, as the other tokenizers do); see [shTokenizer](./tokenize/shTokenizer/README.md#strings-in-the-other-cregit-tokenizers) | `word` |
+ 
+ A full run starts by **deleting the work directory** â€” to keep several target
+ repositories side by side, give each its own `--work`. To resume a failed run
+ without starting over, pass the step number printed in the step banners (with
+ the same target flags), e.g. `./run_pipeline_process.sh --repo-url â€¦ 5`.
++Tokenized blobs are memoized in the work directory, so a resumed run keeps the
++`--sh-strings` mode of the first one; to change it, start a full run.
+ 
+ Example run (cregit run on itself):
+ ![Example cregit run](cregit.gif)
+diff --git a/devenv.nix b/devenv.nix
+index eb60ac9..86d3738 100644
+--- a/devenv.nix
++++ b/devenv.nix
+@@ -90,7 +90,8 @@ in
+ 
+     perlEnv
+ 
+-    (pkgs.python3.withPackages (ps: [ ps.duckdb ]))
++    # duckdb: dataset step. tree-sitter + tree-sitter-bash: shell tokenizer.
++    (pkgs.python3.withPackages (ps: [ ps.duckdb ps.tree-sitter ps.tree-sitter-bash ]))
+   ];
+ 
+   # Scala 2.13 + sbt 1.x needs a modern JDK; the legacy sbt 0.13 hack is gone.
+diff --git a/generate_dataset/generate_dataset.py b/generate_dataset/generate_dataset.py
+index 2a00f3c..5aa47c5 100644
+--- a/generate_dataset/generate_dataset.py
++++ b/generate_dataset/generate_dataset.py
+@@ -139,6 +139,10 @@ def skip_literal(token_value: str, reader: SourceReader) -> str:
+             while ch is not None and is_ws(ch):
+                 text += ch
+                 ch = reader.read_char()
++        # The whitespace loop above can exhaust the reader; re-check for EOF
++        # before using ch, otherwise `text += ch` raises TypeError on None.
++        if ch is None:
++            break
+         if not is_ws(ch) and is_ws(cT):
+             while token_value and is_ws(cT):
+                 cT, token_value = consume(token_value)
+@@ -349,6 +353,16 @@ def main():
+     parser.add_argument(
+         "--persons-db", required=True, help="Path to persons.db (Step 6 output)"
+     )
++    parser.add_argument(
++        "--original-db",
++        default="",
++        help=(
++            "Path to <name>-original.db (Step 3 output). Required for the "
++            "footer_* columns: blobExec rewrites commit messages in the cregit "
++            "repo, replacing trailers with 'Former-commit-id', so cregit.db "
++            "holds no real trailers. Without this the footer_* columns are empty."
++        ),
++    )
+     parser.add_argument("--output", required=True, help="Output Parquet file path")
+     parser.add_argument(
+         "--repo-name",
+@@ -467,6 +481,22 @@ def main():
+     con.execute(f"CALL sqlite_attach('{args.cregit_db}')")
+     con.execute(f"CALL sqlite_attach('{args.persons_db}')")
+ 
++    # Trailers live in the ORIGINAL repo's commit messages. Attach that database
++    # under its own name: `footers` and `commits` exist in both databases, and a
++    # bare sqlite_attach would collide.
++    if args.original_db:
++        orig = args.original_db.replace("'", "''")
++        con.execute(f"ATTACH '{orig}' AS origdb (TYPE SQLITE, READ_ONLY)")
++        footer_source = "origdb.footers"
++        footer_join = "coalesce(m.originalcid, c.cid)"
++    else:
++        logger.warning(
++            "--original-db not given: footer_* columns will be empty "
++            "(cregit.db carries Former-commit-id, not the original trailers)"
++        )
++        footer_source = "footers"
++        footer_join = "c.cid"
++
+     query = f"""
+         COPY (
+             SELECT
+@@ -511,8 +541,8 @@ def main():
+                 coalesce(ftr.footer_mentored_by, [])         AS footer_mentored_by,
+                 coalesce(ftr.footer_assisted_by, [])        AS footer_assisted_by,
+                 coalesce(ftr.footer_thanks_to, [])           AS footer_thanks_to,
+-                coalesce(ftr.footer_personids, [])           AS footer_personids,
+-                coalesce(ftr.footer_person_names, [])        AS footer_person_names
++                coalesce(ftrp.footer_personids, [])          AS footer_personids,
++                coalesce(ftrp.footer_person_names, [])       AS footer_person_names
+ 
+             FROM token_map t
+             JOIN commits c                ON t.commit_sha = c.cid
+@@ -536,20 +566,31 @@ def main():
+                     list(f.value ORDER BY f.idx) FILTER (WHERE LOWER(f.key) = 'mentored-by')         AS footer_mentored_by,
+                     list(f.value ORDER BY f.idx) FILTER (WHERE LOWER(f.key) = 'assisted-by')         AS footer_assisted_by,
+                     list(f.value ORDER BY f.idx) FILTER (WHERE LOWER(f.key) = 'thanks-to')           AS footer_thanks_to,
++                    NULL                                                                             AS _unused
++                FROM {footer_source} f
++                GROUP BY f.cid
++            ) ftr ON {footer_join} = ftr.cid
++            LEFT JOIN (
++                -- Person resolution is aggregated separately: joining `emails`
++                -- inside the block above multiplies the footer rows (emails has
++                -- one row per name/address pair), which duplicated every trailer
++                -- value in the lists.
++                SELECT
++                    f.cid,
+                     list(DISTINCT fe.personid ORDER BY fe.personid)
+                         FILTER (WHERE fe.personid IS NOT NULL)                                           AS footer_personids,
+                     list(DISTINCT coalesce(fpn.personname, fe.personid)
+                         ORDER BY coalesce(fpn.personname, fe.personid))
+                         FILTER (WHERE coalesce(fpn.personname, fe.personid) IS NOT NULL)                AS footer_person_names
+-                FROM footers f
++                FROM {footer_source} f
+                 LEFT JOIN emails fe
+-                    ON fe.emailaddr = coalesce(
+-                        regexp_extract(f.value, '<([^>]+)>', 1),
+-                        regexp_extract(f.value, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{{2,}}', 1)
+-                    )
++                    ON fe.emailaddr = nullif(coalesce(
++                        nullif(regexp_extract(f.value, '<([^>]+)>', 1), ''),
++                        nullif(regexp_extract(f.value, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{{2,}}', 0), '')
++                    ), '')
+                 LEFT JOIN persons fpn ON fe.personid = fpn.personid
+                 GROUP BY f.cid
+-            ) ftr ON c.cid = ftr.cid
++            ) ftrp ON {footer_join} = ftrp.cid
+ 
+             ORDER BY t.file_path, t.token_index
+         ) TO '{output_path}'
+diff --git a/run_pipeline_process.sh b/run_pipeline_process.sh
+index fe2af75..14d9653 100755
+--- a/run_pipeline_process.sh
++++ b/run_pipeline_process.sh
+@@ -22,7 +22,7 @@ Target repository:
+                     which is correct for GitHub/GitLab-style hosts)
+   --mask REGEX      regex selecting the files to tokenize; quote it
+                     (default: '\.[ch]$' â€” C sources and headers.
+-                    Tokenizers exist for C, C++, Java, Rust and m4 files)
++                    Tokenizers exist for C, C++, Java, Rust, m4 and sh files)
+   --work DIR        working/output directory (default: ../cregit-files).
+                     NOTE: a full run (FROM_STEP=1) starts by deleting this
+                     directory; use one directory per target repository.
+@@ -36,6 +36,15 @@ Tokenizer:
+                                   for repos too large to tokenize in one process;
+                                   delegates to blobExec/shard_build.sh
+   --shards N    shard count for --mode sharded (default: 4)
++  --sh-strings MODE
++                how the sh tokenizer splits strings and heredoc bodies
++                (default: word)
++                  word            one token per word
++                  single          one token per string or heredoc body, the
++                                  granularity the C, C++, Java, Rust and m4
++                                  tokenizers use for string literals
++                Tokenized blobs are memoized in the work directory, so a new
++                mode needs a full run (FROM_STEP=1) or a fresh --work.
+   --jobs N      concurrent blame/HTML processes
+                 (default: CREGIT_JOBS, otherwise min(4, available CPUs))
+   FROM_STEP     resume from this step number (default: 1). A full run (step 1)
+@@ -57,6 +66,7 @@ log() {
+ 
+ MODE="pipeline"
+ SHARDS=4
++SH_STRINGS="word"
+ CPU_COUNT=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+ case "$CPU_COUNT" in
+     ''|*[!0-9]*|0) CPU_COUNT=1 ;;
+@@ -87,6 +97,7 @@ while [ $# -gt 0 ]; do
+         --work)       need_val "$@"; WORK="$2"; shift 2 ;;
+         --mode)       need_val "$@"; MODE="$2"; shift 2 ;;
+         --shards)     need_val "$@"; SHARDS="$2"; shift 2 ;;
++        --sh-strings) need_val "$@"; SH_STRINGS="$2"; shift 2 ;;
+         --jobs)       need_val "$@"; JOBS="$2"; shift 2 ;;
+         -h|--help) usage; exit 0 ;;
+         ''|*[!0-9]*) echo "unknown argument: $1" >&2; usage; exit 2 ;;
+@@ -126,6 +137,10 @@ if [ "$MODE" = "sharded" ]; then
+     [ "$SHARDS" -ge 1 ] 2>/dev/null || { echo "--shards must be a positive integer" >&2; exit 2; }
+ fi
+ [ "$JOBS" -ge 1 ] 2>/dev/null || { echo "--jobs must be a positive integer" >&2; exit 2; }
++case "$SH_STRINGS" in
++    word|single) ;;
++    *) echo "invalid --sh-strings: $SH_STRINGS (word|single)" >&2; exit 2 ;;
++esac
+ 
+ step() {
+     STEP_NUM=${STEP_NUM:-0}
+@@ -289,11 +304,13 @@ export BFG_MEMO_DIR="${WORK}/memo"
+ 
+ # Route through the tokenize.pl dispatcher (not tokenizeSrcMl.pl directly) so it can
+ # fan out by language: srcML for .c/.h, rustTokenizer for .rs, etc. The --srcml* /
+-# --ctags paths are forwarded only to the srcML parser. Behavior-preserving for C.
++# --ctags paths are forwarded only to the srcML parser, --strings only to the sh
++# tokenizer. Behavior-preserving for C.
+ export BFG_TOKENIZE_CMD="${CREGIT}/tokenize/tokenize.pl \
+   --srcml2token=${SRCML2TOKEN} \
+   --srcml=$(which srcml) \
+-  --ctags=$(which ctags)"
++  --ctags=$(which ctags) \
++  --strings=${SH_STRINGS}"
+ 
+ if [ "$MODE" = "sharded" ]; then
+   # Memory-bounded path: N tree-only shards in parallel, then merge + serial
+@@ -423,6 +440,7 @@ if [ -n "$PYTHON" ] && "$PYTHON" -c 'import duckdb' 2>/dev/null; then
+   --source-dir "$REPO_PATH_ORIGINAL" \
+   --cregit-db  "$DB_PATH_CREGIT" \
+   --persons-db "$DB_PATH_PERSONS" \
++  --original-db "$DB_PATH_ORIGINAL" \
+   --output     "$DATASET_PATH" \
+   --repo-name  "$REPO_NAME" \
+   --verbose
+diff --git a/tokenize/shTokenizer/Makefile b/tokenize/shTokenizer/Makefile
+new file mode 100644
+index 0000000..6d204c9
+--- /dev/null
++++ b/tokenize/shTokenizer/Makefile
+@@ -0,0 +1,14 @@
++.PHONY: test expected
++
++PYTHON ?= python3
++
++test:
++	$(PYTHON) -m unittest discover -s tests
++
++expected:
++	mkdir -p tests/expected
++	for fixture in tests/fixtures/*.sh; do \
++	    name=$$(basename "$$fixture"); \
++	    $(PYTHON) sh_tokenizer.py --position "$$fixture" > "tests/expected/$$name.token"; \
++	    $(PYTHON) sh_tokenizer.py "$$fixture" > "tests/expected/$$name.nopos.token"; \
++	done
+diff --git a/tokenize/shTokenizer/README.md b/tokenize/shTokenizer/README.md
+new file mode 100644
+index 0000000..15e8c63
+--- /dev/null
++++ b/tokenize/shTokenizer/README.md
+@@ -0,0 +1,237 @@
++# shTokenizer
++
++`sh_tokenizer.py` tokenizes POSIX sh / bash scripts into the line-oriented view used
++by cregit, the format consumed by `blameRepo` and `generate_dataset`.
++
++It uses [tree-sitter-bash](https://github.com/tree-sitter/tree-sitter-bash) for the
++syntax, plus its own heredoc locator (tree-sitter-bash misreads heredoc bodies when
++`&&` follows the delimiter, which is the usual style of the git test suite).
++
++## Requirements
++
++Python 3 with the `tree-sitter` and `tree-sitter-bash` packages (provided by
++`devenv shell`).
++
++## How to use
++
++```sh
++sh_tokenizer.py [--language=Sh] [--position] [--verbose] [--strings=word|single]
++                <file> [<output>]
++```
++
++The token stream goes to `<output>`, or to _stdout_ without it. `--language` and
++`--verbose` are accepted so the `tokenize.pl` dispatcher can call it like the other
++tokenizers.
++
++| option | effect |
++|---|---|
++| `--position` | prefix every line with `LINE:COL|` (tokens) or `-:-|` (markers) |
++| `--strings=word` | default: text inside strings and heredocs gives one token per word |
++| `--strings=single` | every string and every heredoc body is one token |
++
++`--strings` can also be given to `tokenize/tokenize.pl`, which forwards it to this
++tokenizer only, and to the whole pipeline as
++`run_pipeline_process.sh --sh-strings word|single`. Tokenized blobs are memoized in
++the work directory, so switching modes needs a full run (step 1) or a fresh `--work`.
++
++Exit status: 0 whenever the file can be read, including files with syntax errors;
++1 if the file cannot be read; 2 on a usage error.
++
++## Output format
++
++One line per token or marker:
++
++```
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++kind|value
++...
++end_unit
++
++```
++
++Every `end_*` marker, `end_unit` included, is followed by an empty line (the line
++`-:-|` with `--position`), exactly as `tokenizeSrcMl.pl` does for C, C++ and Java.
++`generate_dataset` classifies these lines as structural blanks.
++
++If a file cannot be tokenized (an internal error, or an output that fails the checks of
++this format), a warning goes to _stderr_ and the output is the plain split of the file
++into words, all of kind `unknown`, so the pipeline never stops on a file.
++
++### Token kinds
++
++| kind | what |
++|---|---|
++| `keyword` | alphabetic reserved words: `if then else elif fi case esac for select while until do done in function` |
++| `command` | the command name of a simple command (`git`, `test_expect_success`, `:`, `.`, `return`, `time`), and the builtins `export`, `local`, `readonly`, `declare`, `typeset`, `unset` and `unsetenv` |
++| `word` | any other unquoted word: arguments, options, paths, patterns, test operators and the numbers they compare (`-z`, `-eq 1`), the name in a function definition |
++| `variable` | variable names in expansions, assignments and declaration commands, special parameters (`1`, `@`, `#`, `?`) |
++| `number` | numbers in arithmetic (`$(( ))`, `$[ ]`, `(( ))`, the `(( ))` of `for`), file descriptors in redirections (`2>`, `6<<`, `>&2`) |
++| `op` | operators and punctuation: `&& \|\| \| ; ;; & ( ) { } ! = < > >> <& >& << <<- $ ${ $( ) $(( ))`, backquotes, the brackets `[ ] [[ ]]` of a test command, arithmetic operators, the `\` of a line continuation |
++| `quote` | the quote characters that open and close a string: `'`, `"`, `$'`; in a test body, a run of quote splices and escape backslashes between two tokens (`'"`, `'\`) |
++| `string` | literal text inside a string, one token per word |
++| `literal` | a whole string with `--strings=single` |
++| `heredoc` | text of a heredoc body, one token per word |
++| `heredoc_delim` | the delimiter word after `<<` / `<<-` and the terminator line |
++| `comment` | a whole comment, `#` to end of line, as a single token |
++
++A word is a maximal run of bytes without ASCII whitespace (space, tab, CR, LF).
++
++### Values
++
++- The value is the exact source text of the token, never the value the shell would
++  compute: quotes, backslashes and escapes are kept.
++- CR and LF inside a value are replaced by a space, so every token fits on one line.
++- Values are never empty.
++- Values are raw bytes: files that are not valid UTF-8 are copied through unchanged.
++  Tokens are only split at ASCII characters, never inside a multi-byte sequence.
++- Concatenating all values after removing whitespace gives the source file after
++  removing whitespace. No non-whitespace byte is dropped or added.
++
++### Strings
++
++A string is wrapped in `begin_string` / `end_string` markers. Inside a double-quoted
++string, expansions are tokenized as code and split the surrounding text:
++
++```
++"fatal: $prefix/foo"   ->   begin_string
++                            quote|"
++                            string|fatal:
++                            op|$
++                            variable|prefix
++                            string|/foo
++                            quote|"
++                            end_string
++```
++
++In a concatenation such as `'a'"b"'c'`, each quoted piece is a string of its own.
++
++With `--strings=single`, each string is one `literal|...` token holding the whole
++source text, quotes and expansions included, the kind the other tokenizers give to a
++string literal. A string that holds a heredoc (in a `$( )`) is tokenized as with
++`word`, because the heredoc rules emit the heredoc.
++
++### Heredocs
++
++The body of a heredoc is wrapped in `begin_heredoc` / `end_heredoc`, with one
++`heredoc|...` token per word. Expansions inside a body are not tokenized separately.
++The operator is an `op`; the delimiter and the terminator are `heredoc_delim`.
++
++Heredoc extents are decided by the tokenizer, not by tree-sitter, following the shell:
++operators `<<` and `<<-` in code, `$( )` and backquotes included, but not inside quotes,
++comments or arithmetic (`$(( ))`, `(( ))`); `<<<` is not a heredoc. A body starts after
++the end of the line holding its operator, or after the previous body started from that
++line; it ends before the first line equal to the unquoted delimiter, leading tabs
++removed for `<<-`; a body without a terminator runs to the end of the file, or of the
++test body it is in.
++
++With `--strings=single`, each heredoc body is one `heredoc|...` token.
++
++### Strings in the other cregit tokenizers
++
++The default, `--strings=word`, differs from the other tokenizers behind
++`tokenize.pl`: srcML (C, C++, Java), the Rust tokenizer and the m4 tokenizer emit every
++string literal as one token. When a run mixes sh with those languages:
++
++- token counts are not comparable across languages: a string of ten words is ten
++  tokens in sh and one token in C;
++- with `word`, an edit to one word of a string changes the author of that word only;
++  with `single`, the whole string or heredoc body goes to the last commit that touched
++  it, as a C string literal does. A multi-line string or heredoc body is then a single
++  line of the tokenized file, so its blame is coarser than the line blame of git.
++
++Use `--strings=single` for the same granularity as the other tokenizers. Both modes
++emit the `begin_string` / `end_string` and `begin_heredoc` / `end_heredoc` markers.
++
++### Structural markers
++
++Markers carry no source text. `generate_dataset` classifies them as structural
++(`is_structural = 1`).
++
++| markers | around |
++|---|---|
++| `begin_unit|...` / `end_unit` | the whole file |
++| `begin_function`, `DECL|function|<name>` / `end_function` | a function definition |
++| `begin_test`, `DECL|test|<helper> <title>` / `end_test` | a command that takes a test body (see Test bodies) |
++| `begin_string` / `end_string` | a string (not a re-parsed test body) |
++| `begin_heredoc` / `end_heredoc` | a heredoc body (not a re-parsed test body) |
++
++In a `DECL|test|...` line, `<title>` is the argument right before the body (after an
++optional prerequisite list), without its quotes; for `test_lazy_prereq` it is the
++prerequisite name. `|` is replaced by `/` and whitespace runs are collapsed to one space.
++
++Markers always nest, and heredoc markers are the innermost at their position. Where
++tree-sitter, recovering from a syntax error, ends a node inside a node that starts
++after it (inside a heredoc body, for instance), the end marker of the first node comes
++right after the end marker of the second.
++
++### Test bodies
++
++The code of a test is passed as a string, and a shell tokenizer would see it as one
++word. The commands that take a test body are recognised by name, from the git test
++suite, where their definitions run their last argument as code: `test_expect_success`,
++`test_expect_failure`, `test_lazy_prereq`, `test_debug`, `test_perf`, `test_size`, the
++wrappers `test_expect_success_multi`, `test_expect_success_no_index_multi`,
++`run_dir_diff_test`, `test_perf_w_drop_caches` and `test_expect_merge_algorithm`, and names
++built at run time that start with `test_expect_$` (`test_expect_$RESULT`). Helpers named
++alike whose last argument is not code, such as `test_expect_code`, are ordinary commands.
++In scripts that use none of these commands, every string stays a string. Their bodies are
++tokenized as code instead, down to three levels of bodies inside bodies; a deeper body
++is left as it is:
++
++| body form | handling |
++|---|---|
++| last argument single-quoted: `test_expect_success 'title' '...'` | `quote|'`, the body tokenized as shell, `quote|'` |
++| body as heredoc: `test_expect_success 'title' - <<\EOT` | `word|-`, `op|<<`, `heredoc_delim|\EOT`, the body tokenized as shell, `heredoc_delim|EOT` |
++| any other last argument: double-quoted, unquoted or a mix of pieces (`"..."`, `'a'\''b'`, `'a'"$x"'b'`, `'a'v1.2'b'`) | the body tokenized as shell |
++
++A body other than one single-quoted string is tokenized as the text the shell executes:
++quotes, `$'...'` and `$"..."` quotes included, and escape backslashes (`\"`, `\\`, `\$`,
++`` \` ``, `\` before a newline, `\` in an unquoted piece) are removed, and expansions such
++as `$x` are kept as written, since their values are only known when the test runs. An
++expansion followed by a piece that goes on with name characters ends where the shell ends
++it: in `'...'"$x"'_suffix'` the variable is `x`. Quote splices and escape backslashes
++between two tokens become `quote` tokens; inside a token they stay in its value. The `\`
++of a line continuation is an `op` in every form of body, as in the rest of the file.
++Arguments that touch the last one, with no blank between them, belong to the body: the
++shell reads them as one word, but tree-sitter-bash splits a word at a lone `$`
++(`'1,/^$/d'`).
++
++Positions inside a body are mapped back to the file, so values stay the file's text.
++
++### Positions
++
++With `--position`, `LINE:COL` is the 1-based position of the first byte of the token;
++`COL` counts the characters of the line decoded as UTF-8 with invalid bytes replaced, as
++`generate_dataset` reads the source: a truncated multi-byte sequence counts as one
++character, and so does each other invalid byte.
++
++## Limitations
++
++- In the `- <<\EOT` form, `end_test` comes after the terminator of the body, so what
++  follows the delimiter on the operator line (`|| exit 1`) is inside the test.
++- The heredoc locator reads `((` at the start of a word as arithmetic; bash reads it as
++  two nested subshells when it is not valid arithmetic (`((cd x) )`).
++- Inside backquotes, a backquote within quotes opens a nested command substitution;
++  bash ends the backquotes there.
++- In a test body, the escapes of a `$'...'` piece stay as written: `'...'$'a\tb''...'`
++  gives the word `a\tb`, while the shell hands the body two words separated by a tab.
++- tree-sitter-bash cuts an unquoted word at a form feed or a vertical tab, which the shell
++  reads as part of the word; that byte is then a `word` token of its own.
++- When tree-sitter-bash pairs the quotes of a line wrongly (as in the `case` pattern
++  `?*' '?*)`) and reaches a quote it cannot close, everything from that quote to the end
++  of the file is one error token, which comes out as a single `word`.
++
++## How to test
++
++```sh
++cd tokenize/shTokenizer
++make test
++```
++
++`make expected` regenerates the expected outputs in `tests/expected/` from
++`tests/fixtures/`: `NAME.sh.token` with `--position` and `NAME.sh.nopos.token` without.
++Check the diff of every regenerated file.
++
++## License
++
++GPL-3.0+
+diff --git a/tokenize/shTokenizer/sh_tokenizer.py b/tokenize/shTokenizer/sh_tokenizer.py
+new file mode 100755
+index 0000000..91b2976
+--- /dev/null
++++ b/tokenize/shTokenizer/sh_tokenizer.py
+@@ -0,0 +1,1092 @@
++#!/usr/bin/env python3
++"""sh_tokenizer: POSIX sh / bash tokenizer for the cregit pipeline.
++
++Emits one token per line for blameRepo and generate_dataset. See README.md for the
++output format.
++
++CLI: sh_tokenizer.py [--language=Sh] [--position] [--verbose] [--strings=word|single]
++                     <source> [<output>]
++"""
++import argparse
++import bisect
++import re
++import sys
++from dataclasses import dataclass, field, replace
++
++import tree_sitter_bash
++from tree_sitter import Language, Parser
++
++REVISION = "0.1.0"
++CREGIT_VERSION = "0.0.1"
++UNIT_HEADER = f"begin_unit|revision:{REVISION};language:Sh;cregit-version:{CREGIT_VERSION}".encode()
++
++# Commands of the git test suite whose last argument is shell code, as their definitions
++# use it: t/test-lib.sh and t/test-lib-functions.sh (test_expect_success,
++# test_expect_failure, test_lazy_prereq, test_debug), t/perf/perf-lib.sh (test_perf,
++# test_size), and wrappers that hand their last argument to one of them
++# (t/t0008-ignores.sh, t/t7800-difftool.sh, t/perf/p7519-fsmonitor.sh, and
++# test_expect_merge_algorithm, which no longer exists). Names built at run time, such as
++# test_expect_$RESULT, stand for test_expect_success or test_expect_failure.
++BODY_COMMANDS = {b"test_expect_success", b"test_expect_failure", b"test_lazy_prereq", b"test_debug",
++                 b"test_perf", b"test_size", b"test_expect_success_multi",
++                 b"test_expect_success_no_index_multi", b"run_dir_diff_test", b"test_perf_w_drop_caches",
++                 b"test_expect_merge_algorithm"}
++DYNAMIC_BODY_COMMAND = b"test_expect_$"
++# test_lazy_prereq PREREQ BODY: its title is the prerequisite name.
++PREREQ_COMMAND = b"test_lazy_prereq"
++# Words tree-sitter-bash parses as keywords (declaration_command and unset_command) that are
++# commands for the shell.
++KEYWORD_COMMANDS = {b"export", b"local", b"readonly", b"declare", b"typeset", b"unset", b"unsetenv"}
++MAX_BODY_DEPTH = 3
++
++WHITESPACE = b" \t\r\n"
++# A word: a run of bytes that are not WHITESPACE.
++WORD = re.compile(rb"[^ \t\r\n]+")
++# Bytes that can continue a variable name after $.
++NAME_BYTES = frozenset(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
++# Bytes that end an unquoted word for the shell: blanks, newline and metacharacters. CR is
++# none of them: in a CRLF file the word before the line end includes the CR.
++WORD_END = b" \t\n;&|()<>"
++
++PARSER = Parser(Language(tree_sitter_bash.language()))
++
++
++# ===================================================================
++# Output items
++# ===================================================================
++
++@dataclass(slots=True)
++class Token:
++    offset: int    # first byte of the token in the file
++    end: int       # end of its span in the file
++    kind: bytes
++    value: bytes
++
++
++@dataclass(slots=True)
++class Marker:
++    text: bytes
++
++
++BLANK = Marker(b"")  # the empty line after every end_* marker
++
++END_RANK, BEGIN_RANK, TOKEN_RANK = 0, 1, 2
++# The depth of the heredoc body markers in the tie of their level: deeper than any node,
++# so they nest inside every node around them (a body never holds other markers).
++HEREDOC_DEPTH = sys.maxsize
++
++
++@dataclass
++class Output:
++    """Every token and marker, keyed by its byte offset in the file, sorted at the end.
++
++    Sorting instead of emitting during the walk lets heredoc bodies (which the tree
++    does not see) and re-parsed test bodies interleave naturally with the rest of the
++    file. Key (offset, rank, tie, seq). At one offset: end markers (rank 0, innermost
++    first), then begin markers (rank 1, outermost first), then tokens (rank 2). The tie
++    of a marker is the (level, depth) of its node: the level of the test body it is in
++    and its depth in the tree of that body. seq keeps the order of addition.
++    """
++    items: list = field(default_factory=list)
++
++    def add(self, offset: int, rank: int, tie: tuple[int, int], records: list) -> None:
++        """Add records (one token, or markers that stay together) under one key."""
++        self.items.append(((offset, rank, tie, len(self.items)), records))
++
++    def token(self, offset: int, end: int, kind: bytes, value: bytes) -> None:
++        self.add(offset, TOKEN_RANK, (0, 0), [Token(offset, end, kind, value)])
++
++    def begin(self, offset: int, level: int, depth: int, name: bytes, decl: bytes | None = None) -> None:
++        records = [Marker(b"begin_" + name)]
++        if decl is not None:
++            records.append(Marker(decl))
++        self.add(offset, BEGIN_RANK, (level, depth), records)
++
++    def end(self, offset: int, level: int, depth: int, name: bytes) -> None:
++        self.add(offset, END_RANK, (-level, -depth), [Marker(b"end_" + name), BLANK])
++
++    def empty_pair(self, offset: int, level: int, depth: int, name: bytes) -> None:
++        """begin_x / end_x around nothing; kept together so sorting cannot split them.
++        Sorted as an end marker, so it closes before the nodes around it."""
++        self.add(offset, END_RANK, (-level, -depth),
++                 [Marker(b"begin_" + name), Marker(b"end_" + name), BLANK])
++
++    def tokens(self):
++        """The tokens, in the order they were added."""
++        for _key, records in self.items:
++            if isinstance(records[0], Token):
++                yield records[0]
++
++    def add_markers(self, other: "Output", begin_at, end_at, keep) -> None:
++        """Add the markers of another output, moving begin markers to begin_at(offset)
++        and end markers to end_at(offset); only those for which keep(offset, records)."""
++        for (offset, rank, tie, _seq), records in other.items:
++            if rank == BEGIN_RANK:
++                offset = begin_at(offset)
++            elif rank == END_RANK:
++                offset = end_at(offset)
++            else:
++                continue
++            if keep(offset, records):
++                self.add(offset, rank, tie, records)
++
++    def sorted_records(self):
++        """Tokens, markers and blank lines in file order.
++
++        A node can end inside a node that starts after it: tree-sitter, recovering from
++        an error, can end a node inside a heredoc body (it sees the bodies blanked), and a
++        test with a `- <<EOT` body ends after that body. The end marker of such a node
++        waits until the nodes opened after it are closed, so the markers always nest."""
++        open_nodes = []  # [name, end records once it has ended] of each open node, outermost first
++        for _key, records in sorted(self.items, key=lambda item: item[0]):
++            head = records[0]
++            if isinstance(head, Marker) and head.text.startswith(b"begin_") and records[-1] is not BLANK:
++                open_nodes.append([head.text[len(b"begin_"):], None])  # not an empty pair
++            elif isinstance(head, Marker) and head.text.startswith(b"end_"):
++                name = head.text[len(b"end_"):]
++                node = next((node for node in reversed(open_nodes) if node[0] == name and node[1] is None), None)
++                if node is None:  # closes nothing; check() rejects the output
++                    yield from records
++                    continue
++                node[1] = records
++                while open_nodes and open_nodes[-1][1] is not None:
++                    yield from open_nodes.pop()[1]
++                continue
++            yield from records
++        for _name, end_records in reversed(open_nodes):  # left open; check() rejects the output
++            if end_records is not None:
++                yield from end_records
++
++
++# ===================================================================
++# Heredoc scanner
++# ===================================================================
++
++# Bytes the heredoc scanner looks at.
++BACKSLASH, SINGLE_QUOTE, DOUBLE_QUOTE, BACKQUOTE = b"\\'\"`"
++DOLLAR, HASH, LESS, NEWLINE, SPACE = b"$#<\n "
++OPEN_PAREN, CLOSE_PAREN, OPEN_BRACE, CLOSE_BRACE = b"(){}"
++DIGITS = b"0123456789"
++CLOSER = {OPEN_PAREN: CLOSE_PAREN, OPEN_BRACE: CLOSE_BRACE}
++QUOTE_CONTEXTS = {SINGLE_QUOTE: "single", DOUBLE_QUOTE: "double", BACKQUOTE: "backquote"}
++
++
++@dataclass
++class Heredoc:
++    io_start: int          # start of the fd digits, or of the operator
++    op_start: int
++    op_end: int
++    word_start: int
++    word_end: int
++    strip_tabs: bool
++    delimiter: bytes       # unquoted
++    body_start: int = 0
++    body_end: int = 0
++    term_start: int | None = None  # terminator word (after leading tabs); None when missing
++    term_end: int | None = None
++    line_end: int = 0      # end of the terminator line (or of the body when missing)
++    code_body: bool = False
++
++    def shifted(self, base: int) -> "Heredoc":
++        """The same heredoc with every offset moved by base."""
++        term_start = None if self.term_start is None else self.term_start + base
++        term_end = None if self.term_end is None else self.term_end + base
++        return replace(self, io_start=self.io_start + base, op_start=self.op_start + base,
++                       op_end=self.op_end + base, word_start=self.word_start + base,
++                       word_end=self.word_end + base, body_start=self.body_start + base,
++                       body_end=self.body_end + base, line_end=self.line_end + base,
++                       term_start=term_start, term_end=term_end)
++
++    def spans(self) -> tuple[tuple[int, int], tuple[int, int]]:
++        """The bytes of the heredoc: fd, operator and delimiter; body and terminator line."""
++        return (self.io_start, self.word_end), (self.body_start, self.line_end)
++
++
++@dataclass
++class Context:
++    """Where the scanner is: "code" (the file, or the inside of $( ) or ${ }), "backquote"
++    (the code inside backquotes), "single" or "double" (a quoted string) or "arith" (the
++    inside of $(( )) or of an arithmetic command)."""
++    kind: str
++    depth: int = 0              # brackets still open: ( in arith, the opener in code
++    opener: int | None = None   # ( or { for the code inside $( ) or ${ }
++    expansion: bool = False     # $( ), ${ } or $(( )): the word goes on after it
++
++
++def scan_heredocs(text: bytes) -> list[Heredoc]:
++    """Locate heredocs the way the shell does (POSIX here-document rules).
++
++    Operators are looked for only in code: not inside quotes, comments,
++    arithmetic or here-strings. Bodies start after the newline that ends the line
++    of their operators and are read one after the other; each ends before the
++    first line equal to its unquoted delimiter (leading tabs removed for <<-).
++    """
++    return HeredocScanner(text).scan()
++
++
++class HeredocScanner:
++    """One pass over the text with a stack of contexts; one step per byte or construct."""
++
++    def __init__(self, text: bytes):
++        self.text = text
++        self.stack = [Context("code")]
++        self.heredocs: list[Heredoc] = []
++        self.pending: list[Heredoc] = []  # operators of the current line
++        self.expansion_end = -1  # the position right after the last expansion closed
++
++    def scan(self) -> list[Heredoc]:
++        """Every heredoc of the text, in source order."""
++        i = 0
++        while i < len(self.text):
++            context = self.stack[-1]
++            if context.kind == "single":
++                i = self.single_quoted(i)
++            elif context.kind == "double":
++                i = self.double_quoted(i)
++            elif context.kind == "arith":
++                i = self.arithmetic(i, context)
++            else:
++                i = self.code(i, context)
++        for heredoc in self.pending:  # operators on the last line, without a newline: empty bodies
++            heredoc.body_start = heredoc.body_end = heredoc.line_end = len(self.text)
++        return self.heredocs + self.pending
++
++    def single_quoted(self, i: int) -> int:
++        """Inside single quotes, where only the closing quote matters."""
++        close = self.text.find(b"'", i)
++        if close < 0:
++            return len(self.text)
++        self.stack.pop()
++        return close + 1
++
++    def double_quoted(self, i: int) -> int:
++        """Inside double quotes, where only expansions and backquotes open other contexts."""
++        byte = self.text[i]
++        if byte == BACKSLASH:
++            return i + 2
++        if byte == DOUBLE_QUOTE:
++            self.stack.pop()
++            return i + 1
++        if byte == DOLLAR:
++            after = self.open_expansion(i)
++            if after is not None:
++                return after
++        if byte == BACKQUOTE:
++            self.stack.append(Context("backquote"))
++        return i + 1
++
++    def arithmetic(self, i: int, context: Context) -> int:
++        """Inside $(( )) or an arithmetic command, where only parentheses matter."""
++        byte = self.text[i]
++        if byte == OPEN_PAREN:
++            context.depth += 1
++        elif byte == CLOSE_PAREN:
++            context.depth -= 1
++            if context.depth == 0:
++                self.close(context, i + 1)
++        return i + 1
++
++    def close(self, context: Context, after: int) -> None:
++        """Leave the context on top of the stack, which ends right before `after`."""
++        self.stack.pop()
++        if context.expansion:
++            self.expansion_end = after
++
++    def at_word_start(self, i: int) -> bool:
++        """True when a word starts at i: after a blank or a metacharacter, but not right
++        after an expansion, which the word goes on from (bash reads $(echo a)#b as a#b)."""
++        return i == 0 or (self.text[i - 1] in WORD_END and i != self.expansion_end)
++
++    def code(self, i: int, context: Context) -> int:
++        """In code (also inside backquotes): quotes, expansions, comments, heredoc
++        operators and the newline after which the bodies of the operators of a line start."""
++        text = self.text
++        byte = text[i]
++        if byte == BACKSLASH:  # escape or line continuation
++            return i + 2
++        if byte == BACKQUOTE and context.kind == "backquote":
++            self.stack.pop()
++            return i + 1
++        if byte in QUOTE_CONTEXTS:
++            self.stack.append(Context(QUOTE_CONTEXTS[byte]))
++            return i + 1
++        if byte == DOLLAR:
++            after = self.open_expansion(i)
++            if after is not None:
++                return after
++        if byte == OPEN_PAREN and text[i + 1:i + 2] == b"(" and self.at_word_start(i):
++            self.stack.append(Context("arith", depth=2))  # an arithmetic command, (( )) or for (( ))
++            return i + 2
++        if context.opener is not None:
++            if byte == context.opener:
++                context.depth += 1
++                return i + 1
++            if byte == CLOSER[context.opener]:
++                context.depth -= 1
++                if context.depth == 0:
++                    self.close(context, i + 1)
++                return i + 1
++        if byte == HASH and context.opener != OPEN_BRACE and self.at_word_start(i):
++            ends = [text.find(b"\n", i)]  # a comment, up to the end of its line
++            if context.kind == "backquote":  # or of the backquotes, which bash finds first
++                ends.append(text.find(b"`", i))
++            ends = [end for end in ends if end >= 0]
++            return min(ends) if ends else len(text)
++        if byte == LESS and text[i + 1:i + 2] == b"<":
++            return self.operator(i)
++        if byte == NEWLINE:
++            i += 1
++            if self.pending:
++                i = read_bodies(text, i, self.pending)
++                self.heredocs.extend(self.pending)
++                self.pending = []
++            return i
++        return i + 1
++
++    def open_expansion(self, i: int) -> int | None:
++        """At a `$`: enter $(( )), $( ) or ${ } and return the position after the
++        opener; None for any other `$`."""
++        text = self.text
++        if text[i + 1:i + 3] == b"((":
++            self.stack.append(Context("arith", depth=2, expansion=True))
++            return i + 3
++        if text[i + 1:i + 2] in (b"(", b"{"):
++            self.stack.append(Context("code", depth=1, opener=text[i + 1], expansion=True))
++            return i + 2
++        return None
++
++    def operator(self, i: int) -> int:
++        """At `<<`: skip a here-string, or record a heredoc operator; the position after it."""
++        text = self.text
++        if text[i + 2:i + 3] == b"<":  # here-string
++            return i + 3
++        heredoc = heredoc_at(text, i)
++        if heredoc is None:  # no delimiter word
++            return i + 2 + (text[i + 2:i + 3] == b"-")
++        self.pending.append(heredoc)
++        return heredoc.word_end
++
++
++def heredoc_at(text: bytes, i: int) -> Heredoc | None:
++    """The heredoc whose operator `<<` or `<<-` starts at i; None when no delimiter
++    word follows. Its body is not read yet."""
++    strip_tabs = text[i + 2:i + 3] == b"-"
++    op_end = i + 2 + strip_tabs
++    word_start = op_end
++    while word_start < len(text) and text[word_start] in b" \t":
++        word_start += 1
++    word_end = _skip_quoted_word(text, word_start)
++    if word_end == word_start:
++        return None
++    io_start = i
++    while io_start > 0 and text[io_start - 1] in DIGITS:
++        io_start -= 1
++    if io_start < i and io_start > 0 and text[io_start - 1] not in WORD_END:
++        io_start = i  # digits belong to a longer word, not an fd
++    word = text[word_start:word_end].replace(b"\\\n", b"")  # a line continuation joins lines
++    return Heredoc(io_start=io_start, op_start=i, op_end=op_end, word_start=word_start,
++                   word_end=word_end, strip_tabs=strip_tabs,
++                   delimiter=bytes(b for b in word if b not in b"\\'\""))
++
++
++def _skip_quoted_word(text: bytes, i: int) -> int:
++    """End of the word starting at i, honouring quotes and backslashes."""
++    n = len(text)
++    while i < n and text[i] not in WORD_END:
++        byte = text[i]
++        if byte == BACKSLASH:
++            i += 2
++        elif byte in (SINGLE_QUOTE, DOUBLE_QUOTE):
++            close = text.find(bytes([byte]), i + 1)
++            i = n if close < 0 else close + 1
++        else:
++            i += 1
++    return min(i, n)
++
++
++def read_bodies(text: bytes, i: int, pending: list[Heredoc]) -> int:
++    """Read the bodies of the heredocs of one line, one after the other, from i (the
++    start of the next line); return the position after the last terminator line."""
++    n = len(text)
++    for heredoc in pending:
++        heredoc.body_start = i
++        pos = i
++        found = False
++        while pos < n:
++            newline = text.find(b"\n", pos)
++            line_end = n if newline < 0 else newline
++            line = text[pos:line_end]
++            stripped = line.lstrip(b"\t") if heredoc.strip_tabs else line
++            if stripped == heredoc.delimiter:
++                heredoc.body_end = pos
++                heredoc.term_start = pos + len(line) - len(stripped)
++                heredoc.term_end = line_end
++                heredoc.line_end = line_end
++                i = min(line_end + 1, n)
++                found = True
++                break
++            pos = line_end + 1
++        if not found:
++            heredoc.body_end = heredoc.line_end = n
++            i = n
++    return i
++
++
++def blank_heredocs(text: bytes, heredocs: list[Heredoc]) -> bytes:
++    """Copy of text where every heredoc byte (fd, operator, delimiter, body and
++    terminator) is a space, newlines kept, so tree-sitter never sees heredocs."""
++    out = bytearray(text)
++    for heredoc in heredocs:
++        for start, end in heredoc.spans():
++            for k in range(start, end):
++                if out[k] != NEWLINE:
++                    out[k] = SPACE
++    return bytes(out)
++
++
++# ===================================================================
++# Tokenizer
++# ===================================================================
++
++def split_words(src: bytes, start: int, end: int):
++    """(start, end) of every word in src[start:end]."""
++    for m in WORD.finditer(src, start, end):
++        yield m.start(), m.end()
++
++
++def flatten(value: bytes) -> bytes:
++    """A token value on one line: CR and LF become spaces and trailing blanks go."""
++    return value.replace(b"\r", b" ").replace(b"\n", b" ").rstrip(b" \t")
++
++
++def clean_title(text: bytes) -> bytes:
++    """A test title for its DECL line: without the quotes around it, whitespace runs
++    collapsed to one space, `|` replaced by `/`."""
++    if len(text) >= 2 and text[0] == text[-1] and text[:1] in (b"'", b'"'):
++        text = text[1:-1]
++    return b" ".join(WORD.findall(text)).replace(b"|", b"/")
++
++
++@dataclass(slots=True)
++class Region:
++    """A stretch of the file tokenized as code: the file itself or a test body."""
++    base: int        # file offset of the text tree-sitter parsed
++    level: int       # 0 for the file, 1 for a test body, 2 for a body inside it...
++    heredocs: list   # the heredocs found in it, with file offsets
++
++    def span(self, node) -> tuple[int, int]:
++        """File offsets of a node of the tree of this region."""
++        return self.base + node.start_byte, self.base + node.end_byte
++
++
++class Tokenizer:
++    """Tokenizes one file: every token and marker goes to self.out."""
++
++    def __init__(self, src: bytes, single_strings: bool):
++        self.src = src
++        self.single = single_strings
++        self.out = Output()
++        self.covered = bytearray(len(src))
++        # Heredoc bytes (fd, operator, delimiter, body, terminator). They are blanked
++        # for tree-sitter, but a tree-sitter leaf can still span them (error recovery),
++        # so only the heredoc rules may emit them.
++        self.reserved = bytearray(len(src))
++        self.heredocs: list[Heredoc] = []  # every heredoc found so far, file offsets
++
++    # -- emission helpers -----------------------------------------------------
++
++    def emit(self, start: int, end: int, kind: bytes, reserved_ok: bool = False) -> None:
++        """Emit src[start:end] as one token, minus any byte that is already covered
++        by another token or reserved for a heredoc (the span is then cut there)."""
++        k = start
++        while k < end:
++            if self.covered[k] or (self.reserved[k] and not reserved_ok):
++                k += 1
++                continue
++            j = k
++            while j < end and not self.covered[j] and (reserved_ok or not self.reserved[j]):
++                j += 1
++            self._emit_span(k, j, kind)
++            k = j
++
++    def _emit_span(self, start: int, end: int, kind: bytes) -> None:
++        """One token for src[start:end], unless it is only whitespace."""
++        # Some tree-sitter tokens (e.g. `$` inside a string) start with whitespace.
++        while start < end and self.src[start] in WHITESPACE:
++            start += 1
++        value = flatten(self.src[start:end])
++        if not value:
++            return
++        self.out.token(start, end, kind, value)
++        self.covered[start:end] = b"\x01" * (end - start)
++
++    def emit_words(self, start: int, end: int, kind: bytes, reserved_ok: bool = False) -> None:
++        """One token per word of src[start:end]."""
++        for word_start, word_end in split_words(self.src, start, end):
++            self.emit(word_start, word_end, kind, reserved_ok)
++
++    def emit_text(self, start: int, end: int, kind: bytes, reserved_ok: bool = False) -> None:
++        """Literal text: one token per word, or the whole span with --strings=single."""
++        if self.single:
++            self.emit(start, end, kind, reserved_ok)
++        else:
++            self.emit_words(start, end, kind, reserved_ok)
++
++    # -- regions ----------------------------------------------------------------
++
++    def run(self) -> Output:
++        """Tokenize the whole file."""
++        self.region(0, len(self.src), 0)
++        return self.out
++
++    def region(self, start: int, end: int, level: int) -> None:
++        """Tokenize src[start:end] as shell code (the file, or a test body)."""
++        text = self.src[start:end]
++        heredocs = scan_heredocs(text)
++        parsed = blank_heredocs(text, heredocs)
++        heredocs = [heredoc.shifted(start) for heredoc in heredocs]
++        self.heredocs.extend(heredocs)
++        for heredoc in heredocs:
++            for span_start, span_end in heredoc.spans():
++                self.reserved[span_start:span_end] = b"\x01" * (span_end - span_start)
++        tree = PARSER.parse(parsed)
++        self.walk(tree.root_node, Region(start, level, heredocs), 0, False)
++        self.emit_heredocs(heredocs, level)
++        self.fill_gaps(start, end)
++
++    def emit_heredocs(self, heredocs: list[Heredoc], level: int) -> None:
++        """Emit the fd, operator, delimiter, body and terminator of every heredoc of a
++        region. A body that is a test body (`- <<EOT`) is tokenized as code instead."""
++        for heredoc in heredocs:
++            if heredoc.io_start < heredoc.op_start:
++                self.emit(heredoc.io_start, heredoc.op_start, b"number", reserved_ok=True)
++            self.emit(heredoc.op_start, heredoc.op_end, b"op", reserved_ok=True)
++            self.emit(heredoc.word_start, heredoc.word_end, b"heredoc_delim", reserved_ok=True)
++            body_start, body_end = heredoc.body_start, heredoc.body_end
++            if heredoc.code_body:
++                if body_start < body_end:
++                    # The body is code of its own region: release it first.
++                    self.reserved[body_start:body_end] = bytes(body_end - body_start)
++                    self.region(body_start, body_end, level + 1)
++            elif next(split_words(self.src, body_start, body_end), None) is not None:
++                self.out.begin(body_start, level, HEREDOC_DEPTH, b"heredoc")
++                self.emit_text(body_start, body_end, b"heredoc", reserved_ok=True)
++                self.out.end(body_end, level, HEREDOC_DEPTH, b"heredoc")
++            else:
++                self.out.empty_pair(body_start, level, HEREDOC_DEPTH, b"heredoc")
++            if heredoc.term_start is not None:
++                self.emit(heredoc.term_start, heredoc.term_end, b"heredoc_delim", reserved_ok=True)
++
++    def uncovered(self, start: int, end: int):
++        """(start, end) of every run of non-whitespace bytes that no token covers."""
++        for word_start, word_end in split_words(self.src, start, end):
++            k = word_start
++            while k < word_end:
++                if self.covered[k]:
++                    k += 1
++                    continue
++                run_end = k
++                while run_end < word_end and not self.covered[run_end]:
++                    run_end += 1
++                yield k, run_end
++                k = run_end
++
++    def fill_gaps(self, start: int, end: int) -> None:
++        """Emit any non-whitespace byte no rule covered, so no byte is ever lost."""
++        for k, run_end in self.uncovered(start, end):
++            self.emit(k, run_end, b"op" if self.is_continuation(k, run_end) else b"word")
++
++    def is_continuation(self, start: int, end: int) -> bool:
++        """True when src[start:end] is the backslash of a line continuation."""
++        return self.src[start:end] == b"\\" and self.src[end:end + 1] in (b"\n", b"\r")
++
++    # -- tree walk ----------------------------------------------------------------
++
++    def walk(self, node, region: Region, depth: int, in_arith: bool) -> None:
++        """Visit node and, unless a rule handles them, its descendants, in source order.
++        depth is the depth of node in the tree of the region."""
++        stack = [(node, depth, in_arith)]
++        while stack:
++            current, current_depth, current_arith = stack.pop()
++            if self.visit(current, region, current_depth, current_arith):
++                continue
++            for child in reversed(current.children):
++                stack.append((child, current_depth + 1, current_arith or opens_arithmetic(current, child)))
++
++    def visit(self, node, region: Region, depth: int, in_arith: bool) -> bool:
++        """Handle node; True when its children must not be walked."""
++        if node.is_missing or node.start_byte == node.end_byte:
++            return True  # no bytes, nothing to emit (e.g. a MISSING node of error recovery)
++        node_type = node.type
++
++        if node_type == "function_definition":
++            start, end = region.span(node)
++            name = node.child_by_field_name("name")
++            label = self.src[slice(*region.span(name))] if name else b""
++            self.out.begin(start, region.level, depth, b"function", b"DECL|function|" + flatten(label))
++            self.out.end(end, region.level, depth, b"function")
++            return False
++
++        if node_type == "command":
++            return self.visit_command(node, region, depth)
++
++        if node_type in ("string", "raw_string", "ansi_c_string"):
++            self.visit_string(node, region, depth)
++            return True
++
++        if node_type == "ERROR":
++            self.visit_error(node, region, depth)
++            return True
++
++        if node_type == "concatenation":
++            self.visit_concatenation(node, region, depth, in_arith)
++            return True
++
++        if node.child_count > 0:
++            return False
++
++        start, end = region.span(node)
++        self.emit(start, end, leaf_kind(node, self.src[start:end], in_arith))
++        return True
++
++    def visit_string(self, node, region: Region, depth: int) -> None:
++        """A quoted string: markers around it, quotes, words of literal text and, inside
++        double quotes, expansions walked as code."""
++        start, end = region.span(node)
++        self.out.begin(start, region.level, depth, b"string")
++        self.out.end(end, region.level, depth, b"string")
++        # A heredoc inside the string (e.g. in "$(cmd <<EOF ...)") is emitted by the
++        # heredoc rules, so such a string cannot also be emitted as one token.
++        holds_heredoc = any(start <= heredoc.io_start < end for heredoc in self.heredocs)
++        if self.single and not holds_heredoc:
++            self.emit(start, end, b"literal")  # the whole string, as the other tokenizers emit it
++            return
++        if node.type in ("raw_string", "ansi_c_string"):
++            open_len = 2 if node.type == "ansi_c_string" else 1
++            self.emit(start, start + open_len, b"quote")
++            if end - 1 > start + open_len:
++                self.emit_words(start + open_len, end - 1, b"string")
++            self.emit(end - 1, end, b"quote")
++            return
++        # double-quoted string: quotes, literal text and nested code
++        cursor = start
++        for child in node.children:
++            child_start, child_end = region.span(child)
++            if cursor < child_start:
++                self.emit_words(cursor, child_start, b"string")
++            if child.type == '"':
++                self.emit(child_start, child_end, b"quote")
++            elif child.type == "string_content":
++                self.emit_words(child_start, child_end, b"string")
++            else:
++                self.walk(child, region, depth + 1, False)
++            cursor = child_end
++        if cursor < end:
++            self.emit_words(cursor, end, b"string")
++
++    def visit_concatenation(self, node, region: Region, depth: int, in_arith: bool) -> None:
++        """tree-sitter-bash cuts a word at every byte that is not valid UTF-8 (a
++        concatenation of words). Words that touch at a cut next to a non-ASCII byte are
++        one word for the shell and one token here, so no token ends inside a multi-byte
++        sequence; the other children are walked as usual."""
++        children = node.children
++        i = 0
++        while i < len(children):
++            j = i
++            while (j + 1 < len(children) and children[j].type == children[j + 1].type == "word"
++                   and children[j].end_byte == children[j + 1].start_byte
++                   and self.non_ascii_cut(region.base + children[j].end_byte)):
++                j += 1
++            if j > i:
++                self.emit(region.span(children[i])[0], region.span(children[j])[1], b"word")
++            else:
++                self.walk(children[i], region, depth + 1, in_arith)
++            i = j + 1
++
++    def non_ascii_cut(self, offset: int) -> bool:
++        """True when a byte next to the cut at offset is not ASCII."""
++        return self.src[offset - 1] >= 0x80 or self.src[offset] >= 0x80
++
++    def visit_error(self, node, region: Region, depth: int) -> None:
++        """Inside a syntax error the kinds tree-sitter gives to loose tokens are
++        unreliable (`-u` comes out as `-` and the keyword-like `u`). Loose leaves that
++        touch each other are merged into one `word`; complete subtrees, comments and
++        strings (single-quoted and $'...' strings are leaves) inside the error keep the
++        normal rules."""
++        run_start = run_end = None
++        for child in node.children:
++            child_start, child_end = region.span(child)
++            if child.child_count == 0 and child.type not in ("comment", "raw_string", "ansi_c_string"):
++                if run_end is not None and child_start == run_end:
++                    run_end = child_end
++                    continue
++                if run_start is not None:
++                    self.emit(run_start, run_end, b"word")
++                run_start, run_end = child_start, child_end
++                continue
++            if run_start is not None:
++                self.emit(run_start, run_end, b"word")
++                run_start = run_end = None
++            self.walk(child, region, depth + 1, False)
++        if run_start is not None:
++            self.emit(run_start, run_end, b"word")
++
++    # -- test bodies --------------------------------------------------------------
++
++    def visit_command(self, node, region: Region, depth: int) -> bool:
++        """A command that takes a test body: begin_test/end_test around it and the body
++        tokenized as code (README.md, Test bodies). False for any other command."""
++        name = node.child_by_field_name("name")
++        name_text = self.src[slice(*region.span(name))] if name else b""
++        if not is_body_command(name_text):
++            return False
++        args = node.children_by_field_name("argument")
++        body = adjacent_tail(args)  # the nodes of the last argument
++        start, end = region.span(node)
++        body_start = region.span(body[0])[0] if body else 0
++        body_end = region.span(body[-1])[1] if body else 0
++        form = self.body_form(body, body_start, body_end, region.level)
++        if form == "heredoc":
++            heredoc = self.heredoc_on_line(region, body_end)
++            if heredoc is None:
++                form = None
++            else:
++                heredoc.code_body = True  # emit_heredocs tokenizes it
++                end = max(end, heredoc.line_end)
++
++        self.out.begin(start, region.level, depth, b"test", self.test_decl(name_text, args, body, region))
++        self.out.end(end, region.level, depth, b"test")
++
++        # Walk the command's children; the body is tokenized as code where its first node is.
++        body_ids = {piece.id for piece in body} if form in ("quoted", "logical") else set()
++        for child in node.children:
++            if child.id not in body_ids:
++                self.walk(child, region, depth + 1, False)
++            elif child.id == body[0].id:
++                self.emit_body(form, body, body_start, body_end, region)
++        return True
++
++    def body_form(self, body: list, body_start: int, body_end: int, level: int) -> str | None:
++        """How a test body is tokenized as code: "quoted" (one single-quoted string,
++        parsed in place), "heredoc" (`-`, the body being the heredoc that follows),
++        "logical" (any other form, parsed as the text the shell executes) or None (no
++        body, or a body nested deeper than MAX_BODY_DEPTH, left as it is)."""
++        if not body or level >= MAX_BODY_DEPTH:
++            return None
++        if len(body) == 1 and body[0].type == "raw_string":
++            return "quoted"
++        if self.src[body_start:body_end] == b"-":
++            return "heredoc"
++        return "logical"
++
++    def heredoc_on_line(self, region: Region, offset: int) -> Heredoc | None:
++        """The first heredoc of the region whose operator is on the line of offset, after it."""
++        line_end = self.src.find(b"\n", offset)
++        line_end = len(self.src) if line_end < 0 else line_end
++        return next((heredoc for heredoc in region.heredocs if offset <= heredoc.op_start < line_end), None)
++
++    def test_decl(self, name: bytes, args: list, body: list, region: Region) -> bytes:
++        """The DECL line of a test: DECL|test|<command> <title>."""
++        if name == PREREQ_COMMAND:
++            title_node = args[0] if len(args) >= 2 else None
++        else:
++            title_node = args[-len(body) - 1] if len(args) > len(body) else None
++        title = clean_title(self.src[slice(*region.span(title_node))]) if title_node is not None else b""
++        return b"DECL|test|" + flatten(name) + (b" " + title if title else b"")
++
++    def emit_body(self, form: str, body: list, body_start: int, body_end: int, region: Region) -> None:
++        """Tokenize a "quoted" or "logical" test body as code of the next level."""
++        if form == "quoted":
++            self.emit(body_start, body_start + 1, b"quote")
++            self.region(body_start + 1, body_end - 1, region.level + 1)
++            self.emit(body_end - 1, body_end, b"quote")
++        else:
++            text, offsets = self.logical_text(body, region)
++            self.virtual_region(text, offsets, body_start, body_end, region.level + 1)
++
++    def logical_text(self, nodes: list, region: Region) -> tuple[bytes, list[int]]:
++        """The text the shell executes for a body made of any mix of pieces, such as
++        'a'\\''b', "a \\"b\\" $c" or 'a'1,/^$/d'b': quotes and escape backslashes are
++        removed; expansions stay as written, since their values are only known when the
++        test runs. Returns (logical text, source offset of every logical byte)."""
++        text, offsets = bytearray(), []
++        expansion = None  # file span of a $name that ends the text and is expanded before the body runs
++        pieces = list(reversed(nodes))
++        while pieces:
++            piece = pieces.pop()
++            if piece.type == "concatenation":
++                pieces.extend(reversed(piece.children))
++                continue
++            if piece.type == "$" and pieces and pieces[-1].type == "string":
++                continue  # the $ of $"...", a quote like the " that follows it
++            before = len(text)
++            self.append_piece(piece, region, text, offsets)
++            if len(text) == before:
++                continue
++            if expansion is not None and text[before] in NAME_BYTES:
++                brace_expansion(expansion, before, text, offsets)
++            expansion = trailing_expansion(piece, region)
++        return bytes(text), offsets
++
++    def append_piece(self, piece, region: Region, text: bytearray, offsets: list[int]) -> None:
++        """Append the logical bytes of one piece of a body and their source offsets."""
++        src = self.src
++        start, end = region.span(piece)
++        if piece.type == "raw_string":
++            start, end = start + 1, end - 1
++        elif piece.type == "ansi_c_string":  # its escapes stay as written
++            start, end = start + 2, end - 1
++        elif piece.type == "string":
++            self.unescape_double_quoted(start, end, text, offsets)
++            return
++        k = start
++        while k < end:
++            if piece.type == "word" and src[k] == BACKSLASH and k + 1 < end:
++                if src[k + 1:k + 2] == b"\n":
++                    k += 2
++                    continue
++                k += 1
++            text.append(src[k])
++            offsets.append(k)
++            k += 1
++
++    def unescape_double_quoted(self, start: int, end: int, text: bytearray, offsets: list[int]) -> None:
++        """Append the bytes of the double-quoted string src[start:end] without its
++        quotes and escape backslashes."""
++        src = self.src
++        k = start + 1
++        while k < end - 1:
++            if src[k] == BACKSLASH and src[k + 1:k + 2] in (b'"', b"\\", b"$", b"`"):
++                k += 1
++            elif src[k] == BACKSLASH and src[k + 1:k + 2] == b"\n":
++                k += 2
++                continue
++            text.append(src[k])
++            offsets.append(k)
++            k += 1
++
++    def virtual_region(self, text: bytes, offsets: list[int], start: int, end: int, level: int) -> None:
++        """Tokenize `text` (the logical text of a body, see logical_text) as code and map
++        every token back to the file. A token spans the file bytes from its first to its
++        last logical byte, so quote splices and escape backslashes inside it stay in its
++        value; those between tokens become `quote` tokens, except the backslash of a line
++        continuation, which is `op` as in any other code."""
++        sub = Tokenizer(text, self.single)
++        sub.region(0, len(text), level)
++        size = len(text)
++
++        def begin_at(x: int) -> int:
++            return offsets[x] if x < size else end
++
++        def end_at(x: int) -> int:
++            return offsets[x - 1] + 1 if x > 0 else start
++
++        # A heredoc in a $( ) of a double-quoted body is found in the file too, and the
++        # heredoc rules of the file emit it: drop the markers the body adds for a heredoc
++        # whose body starts where one found in the file starts. The end marker of a heredoc
++        # comes after its begin marker, before any other heredoc marker.
++        file_bodies = {heredoc.body_start for heredoc in self.heredocs}
++        dropping = False
++
++        def keep(offset: int, records: list) -> bool:
++            nonlocal dropping
++            first = records[0].text
++            if first == b"begin_heredoc":
++                drop = offset in file_bodies
++                dropping = drop and len(records) == 1  # not an empty pair: its end comes later
++                return not drop
++            if first == b"end_heredoc":
++                drop, dropping = dropping, False
++                return not drop
++            return True
++
++        for token in sub.out.tokens():
++            self.emit(begin_at(token.offset), end_at(token.end), token.kind)
++        self.out.add_markers(sub.out, begin_at, end_at, keep)
++        for k, run_end in self.uncovered(start, end):
++            self.emit(k, run_end, b"op" if self.is_continuation(k, run_end) else b"quote")
++
++
++def opens_arithmetic(parent, child) -> bool:
++    """True when child starts arithmetic: inside $(( )) or $[ ], an arithmetic command (( ))
++    or the (( )) of a for loop, not its body. tree-sitter-bash also builds the comparisons
++    of [ ] and [[ ]] from binary_expression nodes, and those are not arithmetic."""
++    if parent.type == "arithmetic_expansion":
++        return True
++    if parent.type == "compound_statement":
++        return parent.children[0].type == "(("
++    if parent.type == "c_style_for_statement":
++        return child.type not in ("do_group", "compound_statement")
++    return False
++
++
++def leaf_kind(node, text: bytes, in_arith: bool) -> bytes:
++    """The kind of a leaf of the tree whose source text is `text`."""
++    node_type = node.type
++    if node_type == "comment":
++        return b"comment"
++    if not node.is_named:
++        if node_type.isalpha():
++            return b"command" if text in KEYWORD_COMMANDS else b"keyword"
++        return b"op"
++    if node_type in ("variable_name", "special_variable_name"):
++        return b"variable"
++    if node_type == "file_descriptor":
++        return b"number"
++    if node_type == "number":
++        parent, previous = node.parent, node.prev_sibling
++        fd_target = (parent is not None and parent.type == "file_redirect" and previous is not None
++                     and previous.type in (">&", "<&"))
++        return b"number" if in_arith or fd_target else b"word"
++    if node_type == "word" and node.parent is not None and node.parent.type == "command_name":
++        return b"command"
++    return b"word"
++
++
++def trailing_expansion(piece, region: Region) -> tuple[int, int] | None:
++    """File span of the $name that ends a piece expanded before the body runs: an unquoted
++    $name, or a double-quoted string that ends with one. None otherwise: single-quoted text
++    is expanded only when the body runs, together with what follows it."""
++    node = piece
++    if piece.type == "string":
++        inner = [child for child in piece.children if child.type != '"']
++        if not inner or inner[-1].end_byte != piece.end_byte - 1:
++            return None
++        node = inner[-1]
++    if node.type != "simple_expansion" or node.children[-1].type != "variable_name":
++        return None
++    return region.span(node)
++
++
++def brace_expansion(expansion: tuple[int, int], end: int, text: bytearray, offsets: list[int]) -> None:
++    """Write the $name that ends at text[end] as ${name}, so that the name stops where the
++    shell stops it when the next piece goes on with name bytes. { takes the offset of the $
++    and } that of the last byte of the name: ${ maps back to the $ of the file, and } to a
++    byte the name already covers."""
++    dollar = end - (expansion[1] - expansion[0])
++    if dollar < 0 or offsets[dollar] != expansion[0]:
++        return
++    text[dollar + 1:dollar + 1] = b"{"
++    offsets.insert(dollar + 1, offsets[dollar])
++    text[end + 1:end + 1] = b"}"
++    offsets.insert(end + 1, offsets[end])
++
++
++def is_body_command(name: bytes) -> bool:
++    """True for the commands whose last argument is a test body."""
++    return name in BODY_COMMANDS or name.startswith(DYNAMIC_BODY_COMMAND)
++
++
++def adjacent_tail(args: list) -> list:
++    """The last argument, with the arguments right before it that touch it: for the
++    shell they are one word, but tree-sitter-bash splits a word at a lone `$`
++    ('1,/^$/d')."""
++    tail = args[-1:]
++    for arg in reversed(args[:-1]):
++        if arg.end_byte != tail[0].start_byte:
++            break
++        tail.insert(0, arg)
++    return tail
++
++
++# ===================================================================
++# Output
++# ===================================================================
++
++def position_of(src: bytes, line_starts: list[int], offset: int) -> bytes:
++    """LINE:COL of offset, 1-based; COL counts the characters of the line decoded as UTF-8."""
++    line = bisect.bisect_right(line_starts, offset) - 1
++    prefix = src[line_starts[line]:offset].decode("utf-8", errors="replace")
++    return f"{line + 1}:{len(prefix) + 1}".encode()
++
++
++def render(src: bytes, records, with_position: bool) -> bytes:
++    """The tokenized file: the unit header, one line per record, end_unit and its blank line."""
++    marker_prefix = b"-:-|" if with_position else b""
++    line_starts = [0] + [m.end() for m in re.finditer(rb"\n", src)]
++    lines = [marker_prefix + UNIT_HEADER]
++    for record in records:
++        if isinstance(record, Token):
++            prefix = position_of(src, line_starts, record.offset) + b"|" if with_position else b""
++            lines.append(prefix + record.kind + b"|" + record.value)
++        else:
++            lines.append(marker_prefix + record.text)
++    lines += [marker_prefix + b"end_unit", marker_prefix]
++    return b"\n".join(lines) + b"\n"
++
++
++def check(src: bytes, records: list) -> str | None:
++    """Contract checks on the token stream; returns a reason when violated."""
++    values = [record.value for record in records if isinstance(record, Token)]
++    if b"".join(WORD.findall(b"".join(values))) != b"".join(WORD.findall(src)):
++        return "token values do not rebuild the source"
++    open_markers = []
++    for record in records:
++        if not isinstance(record, Marker):
++            continue
++        m = re.fullmatch(rb"(begin|end)_([a-z_]+)", record.text)
++        if m is None:
++            continue
++        if m.group(1) == b"begin":
++            open_markers.append(m.group(2))
++        elif not open_markers or open_markers.pop() != m.group(2):
++            return "unbalanced markers"
++    if open_markers:
++        return "unbalanced markers"
++    return None
++
++
++def fallback_records(src: bytes) -> list:
++    """The plain word split, every word of kind `unknown`, for a file that fails to tokenize."""
++    return [Token(start, end, b"unknown", src[start:end]) for start, end in split_words(src, 0, len(src))]
++
++
++def tokenize(src: bytes, single_strings: bool = False, name: str = "") -> list:
++    """The records of src in file order. If the tokenizer raises or its output fails
++    check(), a warning goes to stderr and the plain word split is returned instead."""
++    try:
++        records = list(Tokenizer(src, single_strings).run().sorted_records())
++        reason = check(src, records)
++    except Exception as exc:  # noqa: BLE001 - the tokenizer must never fail
++        reason = f"internal error: {type(exc).__name__}: {exc}"
++    if reason is None:
++        return records
++    print(f"sh_tokenizer: falling back to word split for [{name}]: {reason}", file=sys.stderr)
++    return fallback_records(src)
++
++
++def main(argv=None) -> int:
++    """Command line entry point; returns the exit status."""
++    parser = argparse.ArgumentParser(description="POSIX sh / bash tokenizer for cregit")
++    parser.add_argument("--language", default="Sh", help="Language of the source; only Sh is accepted")
++    parser.add_argument("--position", action="store_true",
++                        help="Prefix every line with LINE:COL| (tokens) or -:-| (markers)")
++    parser.add_argument("--verbose", action="store_true", help="Report the file being tokenized on stderr")
++    parser.add_argument("--strings", choices=("word", "single"), default="word",
++                        help="Text of strings and heredoc bodies: one token per word (default) "
++                             "or one token per string or body")
++    parser.add_argument("source", help="File to tokenize")
++    parser.add_argument("output", nargs="?", help="Output file (default: stdout)")
++    args = parser.parse_args(argv)
++    if args.language.lower() != "sh":
++        print(f"sh_tokenizer: can only tokenize Sh, not [{args.language}]", file=sys.stderr)
++        return 2
++    try:
++        with open(args.source, "rb") as f:
++            src = f.read()
++    except OSError as exc:
++        print(f"sh_tokenizer: cannot read {args.source}: {exc}", file=sys.stderr)
++        return 1
++    if args.verbose:
++        print(f"sh_tokenizer: tokenizing {args.source}", file=sys.stderr)
++    data = render(src, tokenize(src, args.strings == "single", args.source), args.position)
++    if args.output:
++        with open(args.output, "wb") as f:
++            f.write(data)
++    else:
++        sys.stdout.buffer.write(data)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tokenize/shTokenizer/tests/expected/01_simple_test.sh.nopos.token b/tokenize/shTokenizer/tests/expected/01_simple_test.sh.nopos.token
+new file mode 100644
+index 0000000..2dca03f
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/01_simple_test.sh.nopos.token
+@@ -0,0 +1,22 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t0000-basic.sh:66-68 @ 18e66859
++begin_test
++DECL|test|test_expect_success success is reported like this
++command|test_expect_success
++begin_string
++quote|'
++string|success
++string|is
++string|reported
++string|like
++string|this
++quote|'
++end_string
++
++quote|'
++command|:
++quote|'
++end_test
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/01_simple_test.sh.token b/tokenize/shTokenizer/tests/expected/01_simple_test.sh.token
+new file mode 100644
+index 0000000..d4b800c
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/01_simple_test.sh.token
+@@ -0,0 +1,22 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t0000-basic.sh:66-68 @ 18e66859
++-:-|begin_test
++-:-|DECL|test|test_expect_success success is reported like this
++2:1|command|test_expect_success
++-:-|begin_string
++2:21|quote|'
++2:22|string|success
++2:30|string|is
++2:33|string|reported
++2:42|string|like
++2:47|string|this
++2:51|quote|'
++-:-|end_string
++-:-|
++2:53|quote|'
++3:2|command|:
++4:1|quote|'
++-:-|end_test
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/02_functions.sh.nopos.token b/tokenize/shTokenizer/tests/expected/02_functions.sh.nopos.token
+new file mode 100644
+index 0000000..dc16f08
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/02_functions.sh.nopos.token
+@@ -0,0 +1,60 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: git-sh-setup.sh:49-58 @ 18e66859
++begin_function
++DECL|function|die
++word|die
++op|(
++op|)
++op|{
++command|die_with_status
++word|1
++begin_string
++quote|"
++op|$
++variable|@
++quote|"
++end_string
++
++op|}
++end_function
++
++begin_function
++DECL|function|die_with_status
++word|die_with_status
++op|(
++op|)
++op|{
++variable|status
++op|=
++op|$
++variable|1
++command|shift
++command|printf
++op|>&
++number|2
++begin_string
++quote|'
++string|%s\n
++quote|'
++end_string
++
++begin_string
++quote|"
++op|$
++variable|*
++quote|"
++end_string
++
++command|exit
++begin_string
++quote|"
++op|$
++variable|status
++quote|"
++end_string
++
++op|}
++end_function
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/02_functions.sh.token b/tokenize/shTokenizer/tests/expected/02_functions.sh.token
+new file mode 100644
+index 0000000..abb0039
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/02_functions.sh.token
+@@ -0,0 +1,60 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: git-sh-setup.sh:49-58 @ 18e66859
++-:-|begin_function
++-:-|DECL|function|die
++2:1|word|die
++2:5|op|(
++2:6|op|)
++2:8|op|{
++3:2|command|die_with_status
++3:18|word|1
++-:-|begin_string
++3:20|quote|"
++3:21|op|$
++3:22|variable|@
++3:23|quote|"
++-:-|end_string
++-:-|
++4:1|op|}
++-:-|end_function
++-:-|
++-:-|begin_function
++-:-|DECL|function|die_with_status
++6:1|word|die_with_status
++6:17|op|(
++6:18|op|)
++6:20|op|{
++7:2|variable|status
++7:8|op|=
++7:9|op|$
++7:10|variable|1
++8:2|command|shift
++9:2|command|printf
++9:9|op|>&
++9:11|number|2
++-:-|begin_string
++9:13|quote|'
++9:14|string|%s\n
++9:18|quote|'
++-:-|end_string
++-:-|
++-:-|begin_string
++9:20|quote|"
++9:21|op|$
++9:22|variable|*
++9:23|quote|"
++-:-|end_string
++-:-|
++10:2|command|exit
++-:-|begin_string
++10:7|quote|"
++10:8|op|$
++10:9|variable|status
++10:15|quote|"
++-:-|end_string
++-:-|
++11:1|op|}
++-:-|end_function
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/03_if_case_multiline_string.sh.nopos.token b/tokenize/shTokenizer/tests/expected/03_if_case_multiline_string.sh.nopos.token
+new file mode 100644
+index 0000000..00fc13f
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/03_if_case_multiline_string.sh.nopos.token
+@@ -0,0 +1,77 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: git-sh-setup.sh:82-96 @ 18e66859
++keyword|if
++op|[
++word|-z
++begin_string
++quote|"
++op|$
++variable|LONG_USAGE
++quote|"
++end_string
++
++op|]
++keyword|then
++variable|LONG_USAGE
++op|=
++begin_string
++quote|"
++op|$(
++command|eval_gettext
++begin_string
++quote|"
++string|usage:
++string|\$dashless
++string|\$USAGE
++quote|"
++end_string
++
++op|)
++quote|"
++end_string
++
++keyword|else
++variable|LONG_USAGE
++op|=
++begin_string
++quote|"
++op|$(
++command|eval_gettext
++begin_string
++quote|"
++string|usage:
++string|\$dashless
++string|\$USAGE
++op|$
++variable|LONG_USAGE
++quote|"
++end_string
++
++op|)
++quote|"
++end_string
++
++keyword|fi
++keyword|case
++begin_string
++quote|"
++op|$
++variable|1
++quote|"
++end_string
++
++keyword|in
++word|-h
++op|)
++command|echo
++begin_string
++quote|"
++op|$
++variable|LONG_USAGE
++quote|"
++end_string
++
++command|exit
++keyword|esac
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/03_if_case_multiline_string.sh.token b/tokenize/shTokenizer/tests/expected/03_if_case_multiline_string.sh.token
+new file mode 100644
+index 0000000..159314d
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/03_if_case_multiline_string.sh.token
+@@ -0,0 +1,77 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: git-sh-setup.sh:82-96 @ 18e66859
++3:2|keyword|if
++3:5|op|[
++3:7|word|-z
++-:-|begin_string
++3:10|quote|"
++3:11|op|$
++3:12|variable|LONG_USAGE
++3:22|quote|"
++-:-|end_string
++-:-|
++3:24|op|]
++4:2|keyword|then
++5:3|variable|LONG_USAGE
++5:13|op|=
++-:-|begin_string
++5:14|quote|"
++5:15|op|$(
++5:17|command|eval_gettext
++-:-|begin_string
++5:30|quote|"
++5:31|string|usage:
++5:38|string|\$dashless
++5:49|string|\$USAGE
++5:56|quote|"
++-:-|end_string
++-:-|
++5:57|op|)
++5:58|quote|"
++-:-|end_string
++-:-|
++6:2|keyword|else
++7:3|variable|LONG_USAGE
++7:13|op|=
++-:-|begin_string
++7:14|quote|"
++7:15|op|$(
++7:17|command|eval_gettext
++-:-|begin_string
++7:30|quote|"
++7:31|string|usage:
++7:38|string|\$dashless
++7:49|string|\$USAGE
++9:1|op|$
++9:2|variable|LONG_USAGE
++9:12|quote|"
++-:-|end_string
++-:-|
++9:13|op|)
++9:14|quote|"
++-:-|end_string
++-:-|
++10:2|keyword|fi
++12:2|keyword|case
++-:-|begin_string
++12:7|quote|"
++12:8|op|$
++12:9|variable|1
++12:10|quote|"
++-:-|end_string
++-:-|
++12:12|keyword|in
++13:3|word|-h
++13:5|op|)
++14:3|command|echo
++-:-|begin_string
++14:8|quote|"
++14:9|op|$
++14:10|variable|LONG_USAGE
++14:20|quote|"
++-:-|end_string
++-:-|
++15:3|command|exit
++16:2|keyword|esac
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/04_lazy_prereq_comments.sh.nopos.token b/tokenize/shTokenizer/tests/expected/04_lazy_prereq_comments.sh.nopos.token
+new file mode 100644
+index 0000000..37cb1a4
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/04_lazy_prereq_comments.sh.nopos.token
+@@ -0,0 +1,22 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/test-lib.sh:1796-1800 @ 18e66859
++begin_test
++DECL|test|test_lazy_prereq PIPE
++command|test_lazy_prereq
++word|PIPE
++quote|'
++comment|# test whether the filesystem supports FIFOs
++command|test_have_prereq
++word|!MINGW,!CYGWIN
++op|&&
++command|rm
++word|-f
++word|testfifo
++op|&&
++command|mkfifo
++word|testfifo
++quote|'
++end_test
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/04_lazy_prereq_comments.sh.token b/tokenize/shTokenizer/tests/expected/04_lazy_prereq_comments.sh.token
+new file mode 100644
+index 0000000..534c346
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/04_lazy_prereq_comments.sh.token
+@@ -0,0 +1,22 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/test-lib.sh:1796-1800 @ 18e66859
++-:-|begin_test
++-:-|DECL|test|test_lazy_prereq PIPE
++2:1|command|test_lazy_prereq
++2:18|word|PIPE
++2:23|quote|'
++3:2|comment|# test whether the filesystem supports FIFOs
++4:2|command|test_have_prereq
++4:19|word|!MINGW,!CYGWIN
++4:34|op|&&
++5:2|command|rm
++5:5|word|-f
++5:8|word|testfifo
++5:17|op|&&
++5:20|command|mkfifo
++5:27|word|testfifo
++6:1|quote|'
++-:-|end_test
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/05_heredoc_and_chain.sh.nopos.token b/tokenize/shTokenizer/tests/expected/05_heredoc_and_chain.sh.nopos.token
+new file mode 100644
+index 0000000..dbaa4fd
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/05_heredoc_and_chain.sh.nopos.token
+@@ -0,0 +1,84 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t1400-update-ref.sh:181-191 @ 18e66859
++begin_test
++DECL|test|test_expect_success core.logAllRefUpdates can be set up via onbranch condition
++command|test_expect_success
++begin_string
++quote|'
++string|core.logAllRefUpdates
++string|can
++string|be
++string|set
++string|up
++string|via
++string|onbranch
++string|condition
++quote|'
++end_string
++
++quote|'
++command|test_when_finished
++begin_string
++quote|"
++string|git
++string|update-ref
++string|-d
++op|$
++variable|outside
++quote|"
++end_string
++
++op|&&
++command|test_when_finished
++begin_string
++quote|"
++string|rm
++string|-f
++string|.git/include
++quote|"
++end_string
++
++op|&&
++command|cat
++op|>
++word|.git/include
++op|<<-
++heredoc_delim|\EOF
++op|&&
++begin_heredoc
++heredoc|[core]
++heredoc|logAllRefUpdates
++heredoc|=
++heredoc|always
++end_heredoc
++
++heredoc_delim|EOF
++command|test_config
++word|includeIf.onbranch:main.path
++begin_string
++quote|"
++op|$(
++command|pwd
++op|)
++string|/.git/include
++quote|"
++end_string
++
++op|&&
++command|git
++word|update-ref
++op|$
++variable|outside
++op|$
++variable|A
++op|&&
++command|git
++word|reflog
++word|exists
++op|$
++variable|outside
++quote|'
++end_test
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/05_heredoc_and_chain.sh.token b/tokenize/shTokenizer/tests/expected/05_heredoc_and_chain.sh.token
+new file mode 100644
+index 0000000..3970995
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/05_heredoc_and_chain.sh.token
+@@ -0,0 +1,84 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t1400-update-ref.sh:181-191 @ 18e66859
++-:-|begin_test
++-:-|DECL|test|test_expect_success core.logAllRefUpdates can be set up via onbranch condition
++2:1|command|test_expect_success
++-:-|begin_string
++2:21|quote|'
++2:22|string|core.logAllRefUpdates
++2:44|string|can
++2:48|string|be
++2:51|string|set
++2:55|string|up
++2:58|string|via
++2:62|string|onbranch
++2:71|string|condition
++2:80|quote|'
++-:-|end_string
++-:-|
++2:82|quote|'
++3:2|command|test_when_finished
++-:-|begin_string
++3:21|quote|"
++3:22|string|git
++3:26|string|update-ref
++3:37|string|-d
++3:40|op|$
++3:41|variable|outside
++3:48|quote|"
++-:-|end_string
++-:-|
++3:50|op|&&
++4:2|command|test_when_finished
++-:-|begin_string
++4:21|quote|"
++4:22|string|rm
++4:25|string|-f
++4:28|string|.git/include
++4:40|quote|"
++-:-|end_string
++-:-|
++4:42|op|&&
++5:2|command|cat
++5:6|op|>
++5:7|word|.git/include
++5:20|op|<<-
++5:23|heredoc_delim|\EOF
++5:28|op|&&
++-:-|begin_heredoc
++6:2|heredoc|[core]
++7:3|heredoc|logAllRefUpdates
++7:20|heredoc|=
++7:22|heredoc|always
++-:-|end_heredoc
++-:-|
++8:2|heredoc_delim|EOF
++9:2|command|test_config
++9:14|word|includeIf.onbranch:main.path
++-:-|begin_string
++9:43|quote|"
++9:44|op|$(
++9:46|command|pwd
++9:49|op|)
++9:50|string|/.git/include
++9:63|quote|"
++-:-|end_string
++-:-|
++9:65|op|&&
++10:2|command|git
++10:6|word|update-ref
++10:17|op|$
++10:18|variable|outside
++10:26|op|$
++10:27|variable|A
++10:29|op|&&
++11:2|command|git
++11:6|word|reflog
++11:13|word|exists
++11:20|op|$
++11:21|variable|outside
++12:1|quote|'
++-:-|end_test
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/06_dash_heredoc_body.sh.nopos.token b/tokenize/shTokenizer/tests/expected/06_dash_heredoc_body.sh.nopos.token
+new file mode 100644
+index 0000000..ed722b2
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/06_dash_heredoc_body.sh.nopos.token
+@@ -0,0 +1,160 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t0600-reffiles-backend.sh:93-110 @ 18e66859
++begin_test
++DECL|test|test_expect_success non-empty directory blocks create
++command|test_expect_success
++begin_string
++quote|'
++string|non-empty
++string|directory
++string|blocks
++string|create
++quote|'
++end_string
++
++word|-
++op|<<
++heredoc_delim|\EOT
++variable|prefix
++op|=
++word|refs/ne-create
++op|&&
++command|mkdir
++word|-p
++word|.git/
++op|$
++variable|prefix
++word|/foo/bar
++op|&&
++command|:
++op|>
++word|.git/
++op|$
++variable|prefix
++word|/foo/bar/baz.lock
++op|&&
++command|test_when_finished
++begin_string
++quote|"
++string|rm
++string|-f
++string|.git/
++op|$
++variable|prefix
++string|/foo/bar/baz.lock
++quote|"
++end_string
++
++op|&&
++command|cat
++op|>
++word|expected
++op|<<-
++heredoc_delim|EOF
++op|&&
++begin_heredoc
++heredoc|fatal:
++heredoc|cannot
++heredoc|lock
++heredoc|ref
++heredoc|'$prefix/foo':
++heredoc|there
++heredoc|is
++heredoc|a
++heredoc|non-empty
++heredoc|directory
++heredoc|'.git/$prefix/foo'
++heredoc|blocking
++heredoc|reference
++heredoc|'$prefix/foo'
++end_heredoc
++
++heredoc_delim|EOF
++command|printf
++begin_string
++quote|"
++string|%s\n
++quote|"
++end_string
++
++begin_string
++quote|"
++string|update
++op|$
++variable|prefix
++string|/foo
++op|$
++variable|C
++quote|"
++end_string
++
++op||
++command|test_must_fail
++word|git
++word|update-ref
++word|--stdin
++number|2
++op|>
++word|output.err
++op|&&
++command|test_cmp
++word|expected
++word|output.err
++op|&&
++command|cat
++op|>
++word|expected
++op|<<-
++heredoc_delim|EOF
++op|&&
++begin_heredoc
++heredoc|fatal:
++heredoc|cannot
++heredoc|lock
++heredoc|ref
++heredoc|'$prefix/foo':
++heredoc|unable
++heredoc|to
++heredoc|resolve
++heredoc|reference
++heredoc|'$prefix/foo'
++end_heredoc
++
++heredoc_delim|EOF
++command|printf
++begin_string
++quote|"
++string|%s\n
++quote|"
++end_string
++
++begin_string
++quote|"
++string|update
++op|$
++variable|prefix
++string|/foo
++op|$
++variable|D
++op|$
++variable|C
++quote|"
++end_string
++
++op||
++command|test_must_fail
++word|git
++word|update-ref
++word|--stdin
++number|2
++op|>
++word|output.err
++op|&&
++command|test_cmp
++word|expected
++word|output.err
++heredoc_delim|EOT
++end_test
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/06_dash_heredoc_body.sh.token b/tokenize/shTokenizer/tests/expected/06_dash_heredoc_body.sh.token
+new file mode 100644
+index 0000000..b2d9d35
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/06_dash_heredoc_body.sh.token
+@@ -0,0 +1,160 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t0600-reffiles-backend.sh:93-110 @ 18e66859
++-:-|begin_test
++-:-|DECL|test|test_expect_success non-empty directory blocks create
++2:1|command|test_expect_success
++-:-|begin_string
++2:21|quote|'
++2:22|string|non-empty
++2:32|string|directory
++2:42|string|blocks
++2:49|string|create
++2:55|quote|'
++-:-|end_string
++-:-|
++2:57|word|-
++2:59|op|<<
++2:61|heredoc_delim|\EOT
++3:2|variable|prefix
++3:8|op|=
++3:9|word|refs/ne-create
++3:24|op|&&
++4:2|command|mkdir
++4:8|word|-p
++4:11|word|.git/
++4:16|op|$
++4:17|variable|prefix
++4:23|word|/foo/bar
++4:32|op|&&
++5:2|command|:
++5:4|op|>
++5:5|word|.git/
++5:10|op|$
++5:11|variable|prefix
++5:17|word|/foo/bar/baz.lock
++5:35|op|&&
++6:2|command|test_when_finished
++-:-|begin_string
++6:21|quote|"
++6:22|string|rm
++6:25|string|-f
++6:28|string|.git/
++6:33|op|$
++6:34|variable|prefix
++6:40|string|/foo/bar/baz.lock
++6:57|quote|"
++-:-|end_string
++-:-|
++6:59|op|&&
++7:2|command|cat
++7:6|op|>
++7:7|word|expected
++7:16|op|<<-
++7:19|heredoc_delim|EOF
++7:23|op|&&
++-:-|begin_heredoc
++8:2|heredoc|fatal:
++8:9|heredoc|cannot
++8:16|heredoc|lock
++8:21|heredoc|ref
++8:25|heredoc|'$prefix/foo':
++8:40|heredoc|there
++8:46|heredoc|is
++8:49|heredoc|a
++8:51|heredoc|non-empty
++8:61|heredoc|directory
++8:71|heredoc|'.git/$prefix/foo'
++8:90|heredoc|blocking
++8:99|heredoc|reference
++8:109|heredoc|'$prefix/foo'
++-:-|end_heredoc
++-:-|
++9:2|heredoc_delim|EOF
++10:2|command|printf
++-:-|begin_string
++10:9|quote|"
++10:10|string|%s\n
++10:14|quote|"
++-:-|end_string
++-:-|
++-:-|begin_string
++10:16|quote|"
++10:17|string|update
++10:24|op|$
++10:25|variable|prefix
++10:31|string|/foo
++10:36|op|$
++10:37|variable|C
++10:38|quote|"
++-:-|end_string
++-:-|
++10:40|op||
++11:2|command|test_must_fail
++11:17|word|git
++11:21|word|update-ref
++11:32|word|--stdin
++11:40|number|2
++11:41|op|>
++11:42|word|output.err
++11:53|op|&&
++12:2|command|test_cmp
++12:11|word|expected
++12:20|word|output.err
++12:31|op|&&
++13:2|command|cat
++13:6|op|>
++13:7|word|expected
++13:16|op|<<-
++13:19|heredoc_delim|EOF
++13:23|op|&&
++-:-|begin_heredoc
++14:2|heredoc|fatal:
++14:9|heredoc|cannot
++14:16|heredoc|lock
++14:21|heredoc|ref
++14:25|heredoc|'$prefix/foo':
++14:40|heredoc|unable
++14:47|heredoc|to
++14:50|heredoc|resolve
++14:58|heredoc|reference
++14:68|heredoc|'$prefix/foo'
++-:-|end_heredoc
++-:-|
++15:2|heredoc_delim|EOF
++16:2|command|printf
++-:-|begin_string
++16:9|quote|"
++16:10|string|%s\n
++16:14|quote|"
++-:-|end_string
++-:-|
++-:-|begin_string
++16:16|quote|"
++16:17|string|update
++16:24|op|$
++16:25|variable|prefix
++16:31|string|/foo
++16:36|op|$
++16:37|variable|D
++16:39|op|$
++16:40|variable|C
++16:41|quote|"
++-:-|end_string
++-:-|
++16:43|op||
++17:2|command|test_must_fail
++17:17|word|git
++17:21|word|update-ref
++17:32|word|--stdin
++17:40|number|2
++17:41|op|>
++17:42|word|output.err
++17:53|op|&&
++18:2|command|test_cmp
++18:11|word|expected
++18:20|word|output.err
++19:1|heredoc_delim|EOT
++-:-|end_test
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/07_concatenated_body.sh.nopos.token b/tokenize/shTokenizer/tests/expected/07_concatenated_body.sh.nopos.token
+new file mode 100644
+index 0000000..fcadbc4
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/07_concatenated_body.sh.nopos.token
+@@ -0,0 +1,46 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t0000-basic.sh:1243-1246 @ 18e66859
++begin_test
++DECL|test|test_expect_success test_must_fail rejects a non-git command
++command|test_expect_success
++begin_string
++quote|'
++string|test_must_fail
++string|rejects
++string|a
++string|non-git
++string|command
++quote|'
++end_string
++
++quote|'
++op|!
++command|test_must_fail
++word|grep
++word|^
++op|$
++word|notafile
++number|2
++op|>
++word|err
++op|&&
++command|test_grep
++word|-F
++begin_string
++quote|"
++string|test_must_fail:
++string|only
++quote|'"
++string|'"'git'"'
++quote|"'
++string|is
++string|allowed
++quote|"
++end_string
++
++word|err
++quote|'
++end_test
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/07_concatenated_body.sh.token b/tokenize/shTokenizer/tests/expected/07_concatenated_body.sh.token
+new file mode 100644
+index 0000000..401f027
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/07_concatenated_body.sh.token
+@@ -0,0 +1,46 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t0000-basic.sh:1243-1246 @ 18e66859
++-:-|begin_test
++-:-|DECL|test|test_expect_success test_must_fail rejects a non-git command
++2:1|command|test_expect_success
++-:-|begin_string
++2:21|quote|'
++2:22|string|test_must_fail
++2:37|string|rejects
++2:45|string|a
++2:47|string|non-git
++2:55|string|command
++2:62|quote|'
++-:-|end_string
++-:-|
++2:64|quote|'
++3:2|op|!
++3:4|command|test_must_fail
++3:19|word|grep
++3:24|word|^
++3:25|op|$
++3:27|word|notafile
++3:36|number|2
++3:37|op|>
++3:38|word|err
++3:42|op|&&
++4:2|command|test_grep
++4:12|word|-F
++-:-|begin_string
++4:15|quote|"
++4:16|string|test_must_fail:
++4:32|string|only
++4:37|quote|'"
++4:39|string|'"'git'"'
++4:48|quote|"'
++4:51|string|is
++4:54|string|allowed
++4:61|quote|"
++-:-|end_string
++-:-|
++4:63|word|err
++5:1|quote|'
++-:-|end_test
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/08_double_quoted_body.sh.nopos.token b/tokenize/shTokenizer/tests/expected/08_double_quoted_body.sh.nopos.token
+new file mode 100644
+index 0000000..e035a31
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/08_double_quoted_body.sh.nopos.token
+@@ -0,0 +1,85 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/lib-t6000.sh:125-135 @ 18e66859
++begin_function
++DECL|function|test_output_expect_success
++word|test_output_expect_success
++op|(
++op|)
++op|{
++variable|_description
++op|=
++op|$
++variable|1
++variable|_test
++op|=
++op|$
++variable|2
++command|test
++op|$
++variable|#
++word|-eq
++word|2
++op|||
++command|error
++begin_string
++quote|"
++string|usage:
++string|test_output_expect_success
++string|description
++string|test
++string|<<EOF
++string|...
++string|EOF
++quote|"
++end_string
++
++variable|_name
++op|=
++op|$(
++command|echo
++op|$
++variable|_description
++op||
++command|name_from_description
++op|)
++command|cat
++op|>
++begin_string
++quote|"
++op|$
++variable|_name
++string|.expected
++quote|"
++end_string
++
++begin_test
++DECL|test|test_expect_success $_description
++command|test_expect_success
++begin_string
++quote|"
++op|$
++variable|_description
++quote|"
++end_string
++
++quote|"
++command|check_output
++op|$
++variable|_name
++quote|\
++begin_string
++quote|"
++op|$
++variable|_test
++quote|\
++quote|"
++end_string
++
++quote|"
++end_test
++
++op|}
++end_function
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/08_double_quoted_body.sh.token b/tokenize/shTokenizer/tests/expected/08_double_quoted_body.sh.token
+new file mode 100644
+index 0000000..2a01241
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/08_double_quoted_body.sh.token
+@@ -0,0 +1,85 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/lib-t6000.sh:125-135 @ 18e66859
++-:-|begin_function
++-:-|DECL|function|test_output_expect_success
++2:1|word|test_output_expect_success
++2:27|op|(
++2:28|op|)
++3:1|op|{
++4:2|variable|_description
++4:14|op|=
++4:15|op|$
++4:16|variable|1
++5:2|variable|_test
++5:7|op|=
++5:8|op|$
++5:9|variable|2
++6:2|command|test
++6:7|op|$
++6:8|variable|#
++6:10|word|-eq
++6:14|word|2
++6:16|op|||
++7:2|command|error
++-:-|begin_string
++7:8|quote|"
++7:9|string|usage:
++7:16|string|test_output_expect_success
++7:43|string|description
++7:55|string|test
++7:60|string|<<EOF
++7:66|string|...
++7:70|string|EOF
++7:73|quote|"
++-:-|end_string
++-:-|
++9:2|variable|_name
++9:7|op|=
++9:8|op|$(
++9:10|command|echo
++9:15|op|$
++9:16|variable|_description
++9:29|op||
++9:31|command|name_from_description
++9:52|op|)
++10:2|command|cat
++10:6|op|>
++-:-|begin_string
++10:7|quote|"
++10:8|op|$
++10:9|variable|_name
++10:14|string|.expected
++10:23|quote|"
++-:-|end_string
++-:-|
++-:-|begin_test
++-:-|DECL|test|test_expect_success $_description
++11:2|command|test_expect_success
++-:-|begin_string
++11:22|quote|"
++11:23|op|$
++11:24|variable|_description
++11:36|quote|"
++-:-|end_string
++-:-|
++11:38|quote|"
++11:39|command|check_output
++11:52|op|$
++11:53|variable|_name
++11:59|quote|\
++-:-|begin_string
++11:60|quote|"
++11:61|op|$
++11:62|variable|_test
++11:67|quote|\
++11:68|quote|"
++-:-|end_string
++-:-|
++11:69|quote|"
++-:-|end_test
++-:-|
++12:1|op|}
++-:-|end_function
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/09_nested_substitution.sh.nopos.token b/tokenize/shTokenizer/tests/expected/09_nested_substitution.sh.nopos.token
+new file mode 100644
+index 0000000..16906cc
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/09_nested_substitution.sh.nopos.token
+@@ -0,0 +1,148 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t1400-update-ref.sh:2031-2040 @ 18e66859
++begin_test
++DECL|test|test_expect_success stdin $type symref-update regular ref to symref fails with wrong old-oid
++command|test_expect_success
++begin_string
++quote|"
++string|stdin
++op|$
++variable|type
++string|symref-update
++string|regular
++string|ref
++string|to
++string|symref
++string|fails
++string|with
++string|wrong
++string|old-oid
++quote|"
++end_string
++
++quote|'
++command|test_when_finished
++begin_string
++quote|"
++string|git
++string|update-ref
++string|-d
++string|refs/heads/regularref
++quote|"
++end_string
++
++op|&&
++command|git
++word|update-ref
++word|--no-deref
++word|refs/heads/regularref
++op|$
++variable|a
++op|&&
++command|format_command
++op|$
++variable|type
++begin_string
++quote|"
++string|symref-update
++string|refs/heads/regularref
++quote|"
++end_string
++
++begin_string
++quote|"
++op|$
++variable|a
++quote|"
++end_string
++
++begin_string
++quote|"
++string|oid
++quote|"
++end_string
++
++begin_string
++quote|"
++op|$(
++command|git
++word|rev-parse
++word|refs/heads/target2
++op|)
++quote|"
++end_string
++
++op|>
++word|stdin
++op|&&
++command|test_must_fail
++word|git
++word|update-ref
++word|--stdin
++op|$
++variable|type
++op|<
++word|stdin
++number|2
++op|>
++word|err
++op|&&
++command|test_grep
++begin_string
++quote|"
++string|fatal:
++string|cannot
++string|lock
++string|ref
++op|${
++variable|SQ
++op|}
++string|refs/heads/regularref
++op|${
++variable|SQ
++op|}
++string|:
++string|is
++string|at
++op|$(
++command|git
++word|rev-parse
++op|$
++variable|a
++op|)
++string|but
++string|expected
++op|$(
++command|git
++word|rev-parse
++word|refs/heads/target2
++op|)
++quote|"
++end_string
++
++word|err
++op|&&
++command|echo
++op|$(
++command|git
++word|rev-parse
++op|$
++variable|a
++op|)
++op|>
++word|expect
++op|&&
++command|git
++word|rev-parse
++word|refs/heads/regularref
++op|>
++word|actual
++op|&&
++command|test_cmp
++word|expect
++word|actual
++quote|'
++end_test
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/09_nested_substitution.sh.token b/tokenize/shTokenizer/tests/expected/09_nested_substitution.sh.token
+new file mode 100644
+index 0000000..3464c01
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/09_nested_substitution.sh.token
+@@ -0,0 +1,148 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t1400-update-ref.sh:2031-2040 @ 18e66859
++-:-|begin_test
++-:-|DECL|test|test_expect_success stdin $type symref-update regular ref to symref fails with wrong old-oid
++2:2|command|test_expect_success
++-:-|begin_string
++2:22|quote|"
++2:23|string|stdin
++2:29|op|$
++2:30|variable|type
++2:35|string|symref-update
++2:49|string|regular
++2:57|string|ref
++2:61|string|to
++2:64|string|symref
++2:71|string|fails
++2:77|string|with
++2:82|string|wrong
++2:88|string|old-oid
++2:95|quote|"
++-:-|end_string
++-:-|
++2:97|quote|'
++3:3|command|test_when_finished
++-:-|begin_string
++3:22|quote|"
++3:23|string|git
++3:27|string|update-ref
++3:38|string|-d
++3:41|string|refs/heads/regularref
++3:62|quote|"
++-:-|end_string
++-:-|
++3:64|op|&&
++4:3|command|git
++4:7|word|update-ref
++4:18|word|--no-deref
++4:29|word|refs/heads/regularref
++4:51|op|$
++4:52|variable|a
++4:54|op|&&
++5:3|command|format_command
++5:18|op|$
++5:19|variable|type
++-:-|begin_string
++5:24|quote|"
++5:25|string|symref-update
++5:39|string|refs/heads/regularref
++5:60|quote|"
++-:-|end_string
++-:-|
++-:-|begin_string
++5:62|quote|"
++5:63|op|$
++5:64|variable|a
++5:65|quote|"
++-:-|end_string
++-:-|
++-:-|begin_string
++5:67|quote|"
++5:68|string|oid
++5:71|quote|"
++-:-|end_string
++-:-|
++-:-|begin_string
++5:73|quote|"
++5:74|op|$(
++5:76|command|git
++5:80|word|rev-parse
++5:90|word|refs/heads/target2
++5:108|op|)
++5:109|quote|"
++-:-|end_string
++-:-|
++5:111|op|>
++5:112|word|stdin
++5:118|op|&&
++6:3|command|test_must_fail
++6:18|word|git
++6:22|word|update-ref
++6:33|word|--stdin
++6:41|op|$
++6:42|variable|type
++6:47|op|<
++6:48|word|stdin
++6:54|number|2
++6:55|op|>
++6:56|word|err
++6:60|op|&&
++7:3|command|test_grep
++-:-|begin_string
++7:13|quote|"
++7:14|string|fatal:
++7:21|string|cannot
++7:28|string|lock
++7:33|string|ref
++7:37|op|${
++7:39|variable|SQ
++7:41|op|}
++7:42|string|refs/heads/regularref
++7:63|op|${
++7:65|variable|SQ
++7:67|op|}
++7:68|string|:
++7:70|string|is
++7:73|string|at
++7:76|op|$(
++7:78|command|git
++7:82|word|rev-parse
++7:92|op|$
++7:93|variable|a
++7:94|op|)
++7:96|string|but
++7:100|string|expected
++7:109|op|$(
++7:111|command|git
++7:115|word|rev-parse
++7:125|word|refs/heads/target2
++7:143|op|)
++7:144|quote|"
++-:-|end_string
++-:-|
++7:146|word|err
++7:150|op|&&
++8:3|command|echo
++8:8|op|$(
++8:10|command|git
++8:14|word|rev-parse
++8:24|op|$
++8:25|variable|a
++8:26|op|)
++8:28|op|>
++8:29|word|expect
++8:36|op|&&
++9:3|command|git
++9:7|word|rev-parse
++9:17|word|refs/heads/regularref
++9:39|op|>
++9:40|word|actual
++9:47|op|&&
++10:3|command|test_cmp
++10:12|word|expect
++10:19|word|actual
++11:2|quote|'
++-:-|end_test
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/10_arithmetic.sh.nopos.token b/tokenize/shTokenizer/tests/expected/10_arithmetic.sh.nopos.token
+new file mode 100644
+index 0000000..517a892
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/10_arithmetic.sh.nopos.token
+@@ -0,0 +1,18 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/test-lib-functions.sh:543-544 @ 18e66859
++variable|n
++op|=
++op|$((
++variable|n
++op|+
++number|1
++op|))
++variable|total
++op|=
++op|$((
++variable|total
++op|-
++number|1
++op|))
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/10_arithmetic.sh.token b/tokenize/shTokenizer/tests/expected/10_arithmetic.sh.token
+new file mode 100644
+index 0000000..7314d56
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/10_arithmetic.sh.token
+@@ -0,0 +1,18 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/test-lib-functions.sh:543-544 @ 18e66859
++2:3|variable|n
++2:4|op|=
++2:5|op|$((
++2:8|variable|n
++2:10|op|+
++2:12|number|1
++2:13|op|))
++3:3|variable|total
++3:8|op|=
++3:9|op|$((
++3:12|variable|total
++3:18|op|-
++3:20|number|1
++3:21|op|))
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/11_heredoc_with_shell_text.sh.nopos.token b/tokenize/shTokenizer/tests/expected/11_heredoc_with_shell_text.sh.nopos.token
+new file mode 100644
+index 0000000..09c211e
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/11_heredoc_with_shell_text.sh.nopos.token
+@@ -0,0 +1,75 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t0000-basic.sh:132-142 @ 18e66859
++begin_test
++DECL|test|test_expect_success subtest: a passing TODO test
++command|test_expect_success
++begin_string
++quote|'
++string|subtest:
++string|a
++string|passing
++string|TODO
++string|test
++quote|'
++end_string
++
++quote|'
++command|write_and_run_sub_test_lib_test_err
++word|passing-todo
++op|<<-
++heredoc_delim|\EOF
++op|&&
++begin_heredoc
++heredoc|test_expect_failure
++heredoc|"pretend
++heredoc|we
++heredoc|have
++heredoc|fixed
++heredoc|a
++heredoc|known
++heredoc|breakage"
++heredoc|"true"
++heredoc|test_done
++end_heredoc
++
++heredoc_delim|EOF
++command|check_sub_test_lib_test
++word|passing-todo
++op|<<-
++heredoc_delim|\EOF
++begin_heredoc
++heredoc|>
++heredoc|ok
++heredoc|1
++heredoc|-
++heredoc|pretend
++heredoc|we
++heredoc|have
++heredoc|fixed
++heredoc|a
++heredoc|known
++heredoc|breakage
++heredoc|#
++heredoc|TODO
++heredoc|known
++heredoc|breakage
++heredoc|vanished
++heredoc|>
++heredoc|#
++heredoc|1
++heredoc|known
++heredoc|breakage(s)
++heredoc|vanished;
++heredoc|please
++heredoc|update
++heredoc|test(s)
++heredoc|>
++heredoc|1..1
++end_heredoc
++
++heredoc_delim|EOF
++quote|'
++end_test
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/11_heredoc_with_shell_text.sh.token b/tokenize/shTokenizer/tests/expected/11_heredoc_with_shell_text.sh.token
+new file mode 100644
+index 0000000..0d5fd93
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/11_heredoc_with_shell_text.sh.token
+@@ -0,0 +1,75 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t0000-basic.sh:132-142 @ 18e66859
++-:-|begin_test
++-:-|DECL|test|test_expect_success subtest: a passing TODO test
++2:1|command|test_expect_success
++-:-|begin_string
++2:21|quote|'
++2:22|string|subtest:
++2:31|string|a
++2:33|string|passing
++2:41|string|TODO
++2:46|string|test
++2:50|quote|'
++-:-|end_string
++-:-|
++2:52|quote|'
++3:2|command|write_and_run_sub_test_lib_test_err
++3:38|word|passing-todo
++3:51|op|<<-
++3:54|heredoc_delim|\EOF
++3:59|op|&&
++-:-|begin_heredoc
++4:2|heredoc|test_expect_failure
++4:22|heredoc|"pretend
++4:31|heredoc|we
++4:34|heredoc|have
++4:39|heredoc|fixed
++4:45|heredoc|a
++4:47|heredoc|known
++4:53|heredoc|breakage"
++4:63|heredoc|"true"
++5:2|heredoc|test_done
++-:-|end_heredoc
++-:-|
++6:2|heredoc_delim|EOF
++7:2|command|check_sub_test_lib_test
++7:26|word|passing-todo
++7:39|op|<<-
++7:42|heredoc_delim|\EOF
++-:-|begin_heredoc
++8:2|heredoc|>
++8:4|heredoc|ok
++8:7|heredoc|1
++8:9|heredoc|-
++8:11|heredoc|pretend
++8:19|heredoc|we
++8:22|heredoc|have
++8:27|heredoc|fixed
++8:33|heredoc|a
++8:35|heredoc|known
++8:41|heredoc|breakage
++8:50|heredoc|#
++8:52|heredoc|TODO
++8:57|heredoc|known
++8:63|heredoc|breakage
++8:72|heredoc|vanished
++9:2|heredoc|>
++9:4|heredoc|#
++9:6|heredoc|1
++9:8|heredoc|known
++9:14|heredoc|breakage(s)
++9:26|heredoc|vanished;
++9:36|heredoc|please
++9:43|heredoc|update
++9:50|heredoc|test(s)
++10:2|heredoc|>
++10:4|heredoc|1..1
++-:-|end_heredoc
++-:-|
++11:2|heredoc_delim|EOF
++12:1|quote|'
++-:-|end_test
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/12_heredoc_ops_in_dq_body.sh.nopos.token b/tokenize/shTokenizer/tests/expected/12_heredoc_ops_in_dq_body.sh.nopos.token
+new file mode 100644
+index 0000000..86186b8
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/12_heredoc_ops_in_dq_body.sh.nopos.token
+@@ -0,0 +1,60 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t6030-bisect-porcelain.sh:347-356 @ 18e66859
++begin_test
++DECL|test|test_expect_success git bisect run: args, stdout and stderr with no arguments
++command|test_expect_success
++begin_string
++quote|'
++string|git
++string|bisect
++string|run:
++string|args,
++string|stdout
++string|and
++string|stderr
++string|with
++string|no
++string|arguments
++quote|'
++end_string
++
++quote|"
++command|test_bisect_run_args
++op|<<-
++heredoc_delim|'EOF_ARGS'
++number|6
++op|<<-
++heredoc_delim|EOF_OUT
++number|7
++op|<<-
++heredoc_delim|'EOF_ERR'
++begin_heredoc
++end_heredoc
++
++heredoc_delim|EOF_ARGS
++begin_heredoc
++heredoc|running
++heredoc|'./run.sh'
++heredoc|$HASH4
++heredoc|is
++heredoc|the
++heredoc|first
++heredoc|'bad'
++heredoc|commit
++heredoc|bisect
++heredoc|found
++heredoc|first
++heredoc|'bad'
++heredoc|commit
++end_heredoc
++
++heredoc_delim|EOF_OUT
++begin_heredoc
++end_heredoc
++
++heredoc_delim|EOF_ERR
++quote|"
++end_test
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/12_heredoc_ops_in_dq_body.sh.token b/tokenize/shTokenizer/tests/expected/12_heredoc_ops_in_dq_body.sh.token
+new file mode 100644
+index 0000000..dc3cd8e
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/12_heredoc_ops_in_dq_body.sh.token
+@@ -0,0 +1,60 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t6030-bisect-porcelain.sh:347-356 @ 18e66859
++-:-|begin_test
++-:-|DECL|test|test_expect_success git bisect run: args, stdout and stderr with no arguments
++2:1|command|test_expect_success
++-:-|begin_string
++2:21|quote|'
++2:22|string|git
++2:26|string|bisect
++2:33|string|run:
++2:38|string|args,
++2:44|string|stdout
++2:51|string|and
++2:55|string|stderr
++2:62|string|with
++2:67|string|no
++2:70|string|arguments
++2:79|quote|'
++-:-|end_string
++-:-|
++2:81|quote|"
++3:2|command|test_bisect_run_args
++3:23|op|<<-
++3:26|heredoc_delim|'EOF_ARGS'
++3:37|number|6
++3:38|op|<<-
++3:41|heredoc_delim|EOF_OUT
++3:49|number|7
++3:50|op|<<-
++3:53|heredoc_delim|'EOF_ERR'
++-:-|begin_heredoc
++-:-|end_heredoc
++-:-|
++4:2|heredoc_delim|EOF_ARGS
++-:-|begin_heredoc
++5:2|heredoc|running
++5:10|heredoc|'./run.sh'
++6:2|heredoc|$HASH4
++6:9|heredoc|is
++6:12|heredoc|the
++6:16|heredoc|first
++6:22|heredoc|'bad'
++6:28|heredoc|commit
++7:2|heredoc|bisect
++7:9|heredoc|found
++7:15|heredoc|first
++7:21|heredoc|'bad'
++7:27|heredoc|commit
++-:-|end_heredoc
++-:-|
++8:2|heredoc_delim|EOF_OUT
++-:-|begin_heredoc
++-:-|end_heredoc
++-:-|
++9:2|heredoc_delim|EOF_ERR
++10:1|quote|"
++-:-|end_test
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/13_non_utf8.sh.nopos.token b/tokenize/shTokenizer/tests/expected/13_non_utf8.sh.nopos.token
+new file mode 100644
+index 0000000..1c3cda7
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/13_non_utf8.sh.nopos.token
+@@ -0,0 +1,87 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t7813-grep-icase-iso.sh:7-17 @ 18e66859
++begin_test
++DECL|test|test_expect_success setup
++command|test_expect_success
++word|GETTEXT_ISO_LOCALE
++begin_string
++quote|'
++string|setup
++quote|'
++end_string
++
++quote|'
++command|printf
++begin_string
++quote|"
++string|TILRAUN:
++string|Halló
++string|Heimur!
++quote|"
++end_string
++
++op|>
++word|file
++op|&&
++command|git
++word|add
++word|file
++op|&&
++variable|LC_ALL
++op|=
++begin_string
++quote|"
++op|$
++variable|is_IS_iso_locale
++quote|"
++end_string
++
++op|&&
++command|export
++variable|LC_ALL
++quote|'
++end_test
++
++begin_test
++DECL|test|test_expect_success grep pcre string
++command|test_expect_success
++word|GETTEXT_ISO_LOCALE,PCRE
++begin_string
++quote|'
++string|grep
++string|pcre
++string|string
++quote|'
++end_string
++
++quote|'
++command|git
++word|grep
++word|--perl-regexp
++word|-i
++begin_string
++quote|"
++string|TILRAUN:
++string|H.lló
++string|Heimur!
++quote|"
++end_string
++
++op|&&
++command|git
++word|grep
++word|--perl-regexp
++word|-i
++begin_string
++quote|"
++string|TILRAUN:
++string|H.LLÓ
++string|HEIMUR!
++quote|"
++end_string
++
++quote|'
++end_test
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/13_non_utf8.sh.token b/tokenize/shTokenizer/tests/expected/13_non_utf8.sh.token
+new file mode 100644
+index 0000000..b586a00
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/13_non_utf8.sh.token
+@@ -0,0 +1,87 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t7813-grep-icase-iso.sh:7-17 @ 18e66859
++-:-|begin_test
++-:-|DECL|test|test_expect_success setup
++2:1|command|test_expect_success
++2:21|word|GETTEXT_ISO_LOCALE
++-:-|begin_string
++2:40|quote|'
++2:41|string|setup
++2:46|quote|'
++-:-|end_string
++-:-|
++2:48|quote|'
++3:2|command|printf
++-:-|begin_string
++3:9|quote|"
++3:10|string|TILRAUN:
++3:19|string|Halló
++3:25|string|Heimur!
++3:32|quote|"
++-:-|end_string
++-:-|
++3:34|op|>
++3:35|word|file
++3:40|op|&&
++4:2|command|git
++4:6|word|add
++4:10|word|file
++4:15|op|&&
++5:2|variable|LC_ALL
++5:8|op|=
++-:-|begin_string
++5:9|quote|"
++5:10|op|$
++5:11|variable|is_IS_iso_locale
++5:27|quote|"
++-:-|end_string
++-:-|
++5:29|op|&&
++6:2|command|export
++6:9|variable|LC_ALL
++7:1|quote|'
++-:-|end_test
++-:-|
++-:-|begin_test
++-:-|DECL|test|test_expect_success grep pcre string
++9:1|command|test_expect_success
++9:21|word|GETTEXT_ISO_LOCALE,PCRE
++-:-|begin_string
++9:45|quote|'
++9:46|string|grep
++9:51|string|pcre
++9:56|string|string
++9:62|quote|'
++-:-|end_string
++-:-|
++9:64|quote|'
++10:2|command|git
++10:6|word|grep
++10:11|word|--perl-regexp
++10:25|word|-i
++-:-|begin_string
++10:28|quote|"
++10:29|string|TILRAUN:
++10:38|string|H.lló
++10:44|string|Heimur!
++10:51|quote|"
++-:-|end_string
++-:-|
++10:53|op|&&
++11:2|command|git
++11:6|word|grep
++11:11|word|--perl-regexp
++11:25|word|-i
++-:-|begin_string
++11:28|quote|"
++11:29|string|TILRAUN:
++11:38|string|H.LLÓ
++11:44|string|HEIMUR!
++11:51|quote|"
++-:-|end_string
++-:-|
++12:1|quote|'
++-:-|end_test
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/14_line_continuation.sh.nopos.token b/tokenize/shTokenizer/tests/expected/14_line_continuation.sh.nopos.token
+new file mode 100644
+index 0000000..d0b9b78
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/14_line_continuation.sh.nopos.token
+@@ -0,0 +1,29 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/test-lib-functions.sh:547-549 @ 18e66859
++command|git
++word|-C
++begin_string
++quote|"
++op|$
++variable|indir
++quote|"
++end_string
++
++op|\
++word|-c
++word|fastimport.unpacklimit=0
++op|\
++word|fast-import
++op|<
++begin_string
++quote|"
++op|$
++variable|tmpfile
++quote|"
++end_string
++
++op|||
++command|return
++word|1
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/14_line_continuation.sh.token b/tokenize/shTokenizer/tests/expected/14_line_continuation.sh.token
+new file mode 100644
+index 0000000..34b248a
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/14_line_continuation.sh.token
+@@ -0,0 +1,29 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/test-lib-functions.sh:547-549 @ 18e66859
++2:2|command|git
++2:6|word|-C
++-:-|begin_string
++2:9|quote|"
++2:10|op|$
++2:11|variable|indir
++2:16|quote|"
++-:-|end_string
++-:-|
++2:18|op|\
++3:6|word|-c
++3:9|word|fastimport.unpacklimit=0
++3:34|op|\
++4:6|word|fast-import
++4:18|op|<
++-:-|begin_string
++4:19|quote|"
++4:20|op|$
++4:21|variable|tmpfile
++4:28|quote|"
++-:-|end_string
++-:-|
++4:30|op|||
++4:33|command|return
++4:40|word|1
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/15_file_header.sh.nopos.token b/tokenize/shTokenizer/tests/expected/15_file_header.sh.nopos.token
+new file mode 100644
+index 0000000..ed940a9
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/15_file_header.sh.nopos.token
+@@ -0,0 +1,24 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t1400-update-ref.sh:1-8 @ 18e66859
++comment|#!/bin/sh
++comment|#
++comment|# Copyright (c) 2006 Shawn Pearce
++comment|#
++variable|test_description
++op|=
++begin_string
++quote|'
++string|Test
++string|git
++string|update-ref
++string|and
++string|basic
++string|ref
++string|logging
++quote|'
++end_string
++
++command|.
++word|./test-lib.sh
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/15_file_header.sh.token b/tokenize/shTokenizer/tests/expected/15_file_header.sh.token
+new file mode 100644
+index 0000000..9d6eb97
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/15_file_header.sh.token
+@@ -0,0 +1,24 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t1400-update-ref.sh:1-8 @ 18e66859
++2:1|comment|#!/bin/sh
++3:1|comment|#
++4:1|comment|# Copyright (c) 2006 Shawn Pearce
++5:1|comment|#
++7:1|variable|test_description
++7:17|op|=
++-:-|begin_string
++7:18|quote|'
++7:19|string|Test
++7:24|string|git
++7:28|string|update-ref
++7:39|string|and
++7:43|string|basic
++7:49|string|ref
++7:53|string|logging
++7:60|quote|'
++-:-|end_string
++-:-|
++9:1|command|.
++9:3|word|./test-lib.sh
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/16_template_placeholder.sh.nopos.token b/tokenize/shTokenizer/tests/expected/16_template_placeholder.sh.nopos.token
+new file mode 100644
+index 0000000..efccbf9
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/16_template_placeholder.sh.nopos.token
+@@ -0,0 +1,102 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: git-sh-setup.sh:279-289 @ 18e66859
++comment|# Generate a virtual base file for a two-file merge. Uses git apply to
++comment|# remove lines from $1 that are not in $2, leaving only common lines.
++begin_function
++DECL|function|create_virtual_base
++word|create_virtual_base
++op|(
++op|)
++op|{
++variable|sz0
++op|=
++op|$(
++command|wc
++word|-c
++op|<
++begin_string
++quote|"
++op|$
++variable|1
++quote|"
++end_string
++
++op|)
++word|@DIFF@
++word|-u
++word|-
++word|La/
++begin_string
++quote|"
++op|$
++variable|1
++quote|"
++end_string
++
++word|-Lb/
++begin_string
++quote|"
++op|$
++variable|1
++quote|"
++end_string
++
++begin_string
++quote|"
++op|$
++variable|1
++quote|"
++end_string
++
++begin_string
++quote|"
++op|$
++variable|2
++quote|"
++end_string
++
++op||
++command|git
++word|apply
++word|--no-add
++variable|sz1
++op|=
++op|$(
++command|wc
++word|-c
++op|<
++begin_string
++quote|"
++op|$
++variable|1
++quote|"
++end_string
++
++op|)
++comment|# If we do not have enough common material, it is not
++comment|# worth trying two-file merge using common subsections.
++command|expr
++op|$
++variable|sz0
++word|\<
++op|$
++variable|sz1
++word|\*
++word|2
++op|>
++word|/dev/null
++op|||
++command|:
++op|>
++begin_string
++quote|"
++op|$
++variable|1
++quote|"
++end_string
++
++op|}
++end_function
++
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/16_template_placeholder.sh.token b/tokenize/shTokenizer/tests/expected/16_template_placeholder.sh.token
+new file mode 100644
+index 0000000..82f7dc1
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/16_template_placeholder.sh.token
+@@ -0,0 +1,102 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: git-sh-setup.sh:279-289 @ 18e66859
++2:1|comment|# Generate a virtual base file for a two-file merge. Uses git apply to
++3:1|comment|# remove lines from $1 that are not in $2, leaving only common lines.
++-:-|begin_function
++-:-|DECL|function|create_virtual_base
++4:1|word|create_virtual_base
++4:20|op|(
++4:21|op|)
++4:23|op|{
++5:2|variable|sz0
++5:5|op|=
++5:6|op|$(
++5:8|command|wc
++5:11|word|-c
++5:14|op|<
++-:-|begin_string
++5:15|quote|"
++5:16|op|$
++5:17|variable|1
++5:18|quote|"
++-:-|end_string
++-:-|
++5:19|op|)
++6:2|word|@DIFF@
++6:9|word|-u
++6:12|word|-
++6:13|word|La/
++-:-|begin_string
++6:16|quote|"
++6:17|op|$
++6:18|variable|1
++6:19|quote|"
++-:-|end_string
++-:-|
++6:21|word|-Lb/
++-:-|begin_string
++6:25|quote|"
++6:26|op|$
++6:27|variable|1
++6:28|quote|"
++-:-|end_string
++-:-|
++-:-|begin_string
++6:30|quote|"
++6:31|op|$
++6:32|variable|1
++6:33|quote|"
++-:-|end_string
++-:-|
++-:-|begin_string
++6:35|quote|"
++6:36|op|$
++6:37|variable|2
++6:38|quote|"
++-:-|end_string
++-:-|
++6:40|op||
++6:42|command|git
++6:46|word|apply
++6:52|word|--no-add
++7:2|variable|sz1
++7:5|op|=
++7:6|op|$(
++7:8|command|wc
++7:11|word|-c
++7:14|op|<
++-:-|begin_string
++7:15|quote|"
++7:16|op|$
++7:17|variable|1
++7:18|quote|"
++-:-|end_string
++-:-|
++7:19|op|)
++9:2|comment|# If we do not have enough common material, it is not
++10:2|comment|# worth trying two-file merge using common subsections.
++11:2|command|expr
++11:7|op|$
++11:8|variable|sz0
++11:12|word|\<
++11:15|op|$
++11:16|variable|sz1
++11:20|word|\*
++11:23|word|2
++11:25|op|>
++11:26|word|/dev/null
++11:36|op|||
++11:39|command|:
++11:41|op|>
++-:-|begin_string
++11:42|quote|"
++11:43|op|$
++11:44|variable|1
++11:45|quote|"
++-:-|end_string
++-:-|
++12:1|op|}
++-:-|end_function
++-:-|
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/expected/17_toplevel_heredoc_perl.sh.nopos.token b/tokenize/shTokenizer/tests/expected/17_toplevel_heredoc_perl.sh.nopos.token
+new file mode 100644
+index 0000000..cbea520
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/17_toplevel_heredoc_perl.sh.nopos.token
+@@ -0,0 +1,17 @@
++begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++comment|# fixture: t/t9500-gitweb-standalone-no-errors.sh:739-741 @ 18e66859
++command|cat
++op|>>
++word|gitweb_config.perl
++op|<<
++heredoc_delim|\EOF
++op|&&
++begin_heredoc
++heredoc|$feature{'forks'}{'default'}
++heredoc|=
++heredoc|[1];
++end_heredoc
++
++heredoc_delim|EOF
++end_unit
++
+diff --git a/tokenize/shTokenizer/tests/expected/17_toplevel_heredoc_perl.sh.token b/tokenize/shTokenizer/tests/expected/17_toplevel_heredoc_perl.sh.token
+new file mode 100644
+index 0000000..2e51fa6
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/expected/17_toplevel_heredoc_perl.sh.token
+@@ -0,0 +1,17 @@
++-:-|begin_unit|revision:0.1.0;language:Sh;cregit-version:0.0.1
++1:1|comment|# fixture: t/t9500-gitweb-standalone-no-errors.sh:739-741 @ 18e66859
++2:1|command|cat
++2:5|op|>>
++2:7|word|gitweb_config.perl
++2:26|op|<<
++2:28|heredoc_delim|\EOF
++2:33|op|&&
++-:-|begin_heredoc
++3:1|heredoc|$feature{'forks'}{'default'}
++3:30|heredoc|=
++3:32|heredoc|[1];
++-:-|end_heredoc
++-:-|
++4:1|heredoc_delim|EOF
++-:-|end_unit
++-:-|
+diff --git a/tokenize/shTokenizer/tests/fixtures/01_simple_test.sh b/tokenize/shTokenizer/tests/fixtures/01_simple_test.sh
+new file mode 100644
+index 0000000..042da8a
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/01_simple_test.sh
+@@ -0,0 +1,4 @@
++# fixture: t/t0000-basic.sh:66-68 @ 18e66859
++test_expect_success 'success is reported like this' '
++	:
++'
+diff --git a/tokenize/shTokenizer/tests/fixtures/02_functions.sh b/tokenize/shTokenizer/tests/fixtures/02_functions.sh
+new file mode 100644
+index 0000000..69e8792
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/02_functions.sh
+@@ -0,0 +1,11 @@
++# fixture: git-sh-setup.sh:49-58 @ 18e66859
++die () {
++	die_with_status 1 "$@"
++}
++
++die_with_status () {
++	status=$1
++	shift
++	printf >&2 '%s\n' "$*"
++	exit "$status"
++}
+diff --git a/tokenize/shTokenizer/tests/fixtures/03_if_case_multiline_string.sh b/tokenize/shTokenizer/tests/fixtures/03_if_case_multiline_string.sh
+new file mode 100644
+index 0000000..32cd7e7
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/03_if_case_multiline_string.sh
+@@ -0,0 +1,16 @@
++# fixture: git-sh-setup.sh:82-96 @ 18e66859
++
++	if [ -z "$LONG_USAGE" ]
++	then
++		LONG_USAGE="$(eval_gettext "usage: \$dashless \$USAGE")"
++	else
++		LONG_USAGE="$(eval_gettext "usage: \$dashless \$USAGE
++
++$LONG_USAGE")"
++	fi
++
++	case "$1" in
++		-h)
++		echo "$LONG_USAGE"
++		exit
++	esac
+diff --git a/tokenize/shTokenizer/tests/fixtures/04_lazy_prereq_comments.sh b/tokenize/shTokenizer/tests/fixtures/04_lazy_prereq_comments.sh
+new file mode 100644
+index 0000000..0a8bcd1
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/04_lazy_prereq_comments.sh
+@@ -0,0 +1,6 @@
++# fixture: t/test-lib.sh:1796-1800 @ 18e66859
++test_lazy_prereq PIPE '
++	# test whether the filesystem supports FIFOs
++	test_have_prereq !MINGW,!CYGWIN &&
++	rm -f testfifo && mkfifo testfifo
++'
+diff --git a/tokenize/shTokenizer/tests/fixtures/05_heredoc_and_chain.sh b/tokenize/shTokenizer/tests/fixtures/05_heredoc_and_chain.sh
+new file mode 100644
+index 0000000..eab0f0f
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/05_heredoc_and_chain.sh
+@@ -0,0 +1,12 @@
++# fixture: t/t1400-update-ref.sh:181-191 @ 18e66859
++test_expect_success 'core.logAllRefUpdates can be set up via onbranch condition' '
++	test_when_finished "git update-ref -d $outside" &&
++	test_when_finished "rm -f .git/include" &&
++	cat >.git/include <<-\EOF &&
++	[core]
++		logAllRefUpdates = always
++	EOF
++	test_config includeIf.onbranch:main.path "$(pwd)/.git/include" &&
++	git update-ref $outside $A &&
++	git reflog exists $outside
++'
+diff --git a/tokenize/shTokenizer/tests/fixtures/06_dash_heredoc_body.sh b/tokenize/shTokenizer/tests/fixtures/06_dash_heredoc_body.sh
+new file mode 100644
+index 0000000..1aef481
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/06_dash_heredoc_body.sh
+@@ -0,0 +1,19 @@
++# fixture: t/t0600-reffiles-backend.sh:93-110 @ 18e66859
++test_expect_success 'non-empty directory blocks create' - <<\EOT
++	prefix=refs/ne-create &&
++	mkdir -p .git/$prefix/foo/bar &&
++	: >.git/$prefix/foo/bar/baz.lock &&
++	test_when_finished "rm -f .git/$prefix/foo/bar/baz.lock" &&
++	cat >expected <<-EOF &&
++	fatal: cannot lock ref '$prefix/foo': there is a non-empty directory '.git/$prefix/foo' blocking reference '$prefix/foo'
++	EOF
++	printf "%s\n" "update $prefix/foo $C" |
++	test_must_fail git update-ref --stdin 2>output.err &&
++	test_cmp expected output.err &&
++	cat >expected <<-EOF &&
++	fatal: cannot lock ref '$prefix/foo': unable to resolve reference '$prefix/foo'
++	EOF
++	printf "%s\n" "update $prefix/foo $D $C" |
++	test_must_fail git update-ref --stdin 2>output.err &&
++	test_cmp expected output.err
++EOT
+diff --git a/tokenize/shTokenizer/tests/fixtures/07_concatenated_body.sh b/tokenize/shTokenizer/tests/fixtures/07_concatenated_body.sh
+new file mode 100644
+index 0000000..8edf87c
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/07_concatenated_body.sh
+@@ -0,0 +1,5 @@
++# fixture: t/t0000-basic.sh:1243-1246 @ 18e66859
++test_expect_success 'test_must_fail rejects a non-git command' '
++	! test_must_fail grep ^$ notafile 2>err &&
++	test_grep -F "test_must_fail: only '"'"'git'"'"' is allowed" err
++'
+diff --git a/tokenize/shTokenizer/tests/fixtures/08_double_quoted_body.sh b/tokenize/shTokenizer/tests/fixtures/08_double_quoted_body.sh
+new file mode 100644
+index 0000000..f780bda
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/08_double_quoted_body.sh
+@@ -0,0 +1,12 @@
++# fixture: t/lib-t6000.sh:125-135 @ 18e66859
++test_output_expect_success()
++{
++	_description=$1
++	_test=$2
++	test $# -eq 2 ||
++	error "usage: test_output_expect_success description test <<EOF ... EOF"
++
++	_name=$(echo $_description | name_from_description)
++	cat >"$_name.expected"
++	test_expect_success "$_description" "check_output $_name \"$_test\""
++}
+diff --git a/tokenize/shTokenizer/tests/fixtures/09_nested_substitution.sh b/tokenize/shTokenizer/tests/fixtures/09_nested_substitution.sh
+new file mode 100644
+index 0000000..94c993c
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/09_nested_substitution.sh
+@@ -0,0 +1,11 @@
++# fixture: t/t1400-update-ref.sh:2031-2040 @ 18e66859
++	test_expect_success "stdin $type symref-update regular ref to symref fails with wrong old-oid" '
++		test_when_finished "git update-ref -d refs/heads/regularref" &&
++		git update-ref --no-deref refs/heads/regularref $a &&
++		format_command $type "symref-update refs/heads/regularref" "$a" "oid" "$(git rev-parse refs/heads/target2)" >stdin &&
++		test_must_fail git update-ref --stdin $type <stdin 2>err &&
++		test_grep "fatal: cannot lock ref ${SQ}refs/heads/regularref${SQ}: is at $(git rev-parse $a) but expected $(git rev-parse refs/heads/target2)" err &&
++		echo $(git rev-parse $a) >expect &&
++		git rev-parse refs/heads/regularref >actual &&
++		test_cmp expect actual
++	'
+diff --git a/tokenize/shTokenizer/tests/fixtures/10_arithmetic.sh b/tokenize/shTokenizer/tests/fixtures/10_arithmetic.sh
+new file mode 100644
+index 0000000..30a5fd8
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/10_arithmetic.sh
+@@ -0,0 +1,3 @@
++# fixture: t/test-lib-functions.sh:543-544 @ 18e66859
++		n=$((n + 1))
++		total=$((total - 1))
+diff --git a/tokenize/shTokenizer/tests/fixtures/11_heredoc_with_shell_text.sh b/tokenize/shTokenizer/tests/fixtures/11_heredoc_with_shell_text.sh
+new file mode 100644
+index 0000000..f041726
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/11_heredoc_with_shell_text.sh
+@@ -0,0 +1,12 @@
++# fixture: t/t0000-basic.sh:132-142 @ 18e66859
++test_expect_success 'subtest: a passing TODO test' '
++	write_and_run_sub_test_lib_test_err passing-todo <<-\EOF &&
++	test_expect_failure "pretend we have fixed a known breakage" "true"
++	test_done
++	EOF
++	check_sub_test_lib_test passing-todo <<-\EOF
++	> ok 1 - pretend we have fixed a known breakage # TODO known breakage vanished
++	> # 1 known breakage(s) vanished; please update test(s)
++	> 1..1
++	EOF
++'
+diff --git a/tokenize/shTokenizer/tests/fixtures/12_heredoc_ops_in_dq_body.sh b/tokenize/shTokenizer/tests/fixtures/12_heredoc_ops_in_dq_body.sh
+new file mode 100644
+index 0000000..2d7fd22
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/12_heredoc_ops_in_dq_body.sh
+@@ -0,0 +1,11 @@
++# fixture: t/t6030-bisect-porcelain.sh:347-356 @ 18e66859
++test_expect_success 'git bisect run: args, stdout and stderr with no arguments' "
++	test_bisect_run_args <<-'EOF_ARGS' 6<<-EOF_OUT 7<<-'EOF_ERR'
++	EOF_ARGS
++	running './run.sh'
++	$HASH4 is the first 'bad' commit
++	bisect found first 'bad' commit
++	EOF_OUT
++	EOF_ERR
++"
++
+diff --git a/tokenize/shTokenizer/tests/fixtures/13_non_utf8.sh b/tokenize/shTokenizer/tests/fixtures/13_non_utf8.sh
+new file mode 100644
+index 0000000..7483373
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/13_non_utf8.sh
+@@ -0,0 +1,12 @@
++# fixture: t/t7813-grep-icase-iso.sh:7-17 @ 18e66859
++test_expect_success GETTEXT_ISO_LOCALE 'setup' '
++	printf "TILRAUN: Halló Heimur!" >file &&
++	git add file &&
++	LC_ALL="$is_IS_iso_locale" &&
++	export LC_ALL
++'
++
++test_expect_success GETTEXT_ISO_LOCALE,PCRE 'grep pcre string' '
++	git grep --perl-regexp -i "TILRAUN: H.lló Heimur!" &&
++	git grep --perl-regexp -i "TILRAUN: H.LLÓ HEIMUR!"
++'
+diff --git a/tokenize/shTokenizer/tests/fixtures/14_line_continuation.sh b/tokenize/shTokenizer/tests/fixtures/14_line_continuation.sh
+new file mode 100644
+index 0000000..fe00601
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/14_line_continuation.sh
+@@ -0,0 +1,4 @@
++# fixture: t/test-lib-functions.sh:547-549 @ 18e66859
++	git -C "$indir" \
++	    -c fastimport.unpacklimit=0 \
++	    fast-import <"$tmpfile" || return 1
+diff --git a/tokenize/shTokenizer/tests/fixtures/15_file_header.sh b/tokenize/shTokenizer/tests/fixtures/15_file_header.sh
+new file mode 100644
+index 0000000..b17cfe6
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/15_file_header.sh
+@@ -0,0 +1,9 @@
++# fixture: t/t1400-update-ref.sh:1-8 @ 18e66859
++#!/bin/sh
++#
++# Copyright (c) 2006 Shawn Pearce
++#
++
++test_description='Test git update-ref and basic ref logging'
++
++. ./test-lib.sh
+diff --git a/tokenize/shTokenizer/tests/fixtures/16_template_placeholder.sh b/tokenize/shTokenizer/tests/fixtures/16_template_placeholder.sh
+new file mode 100644
+index 0000000..7cd5e1c
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/16_template_placeholder.sh
+@@ -0,0 +1,12 @@
++# fixture: git-sh-setup.sh:279-289 @ 18e66859
++# Generate a virtual base file for a two-file merge. Uses git apply to
++# remove lines from $1 that are not in $2, leaving only common lines.
++create_virtual_base() {
++	sz0=$(wc -c <"$1")
++	@DIFF@ -u -La/"$1" -Lb/"$1" "$1" "$2" | git apply --no-add
++	sz1=$(wc -c <"$1")
++
++	# If we do not have enough common material, it is not
++	# worth trying two-file merge using common subsections.
++	expr $sz0 \< $sz1 \* 2 >/dev/null || : >"$1"
++}
+diff --git a/tokenize/shTokenizer/tests/fixtures/17_toplevel_heredoc_perl.sh b/tokenize/shTokenizer/tests/fixtures/17_toplevel_heredoc_perl.sh
+new file mode 100644
+index 0000000..e1dba99
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/fixtures/17_toplevel_heredoc_perl.sh
+@@ -0,0 +1,4 @@
++# fixture: t/t9500-gitweb-standalone-no-errors.sh:739-741 @ 18e66859
++cat >>gitweb_config.perl <<\EOF &&
++$feature{'forks'}{'default'} = [1];
++EOF
+diff --git a/tokenize/shTokenizer/tests/test_sh_tokenizer.py b/tokenize/shTokenizer/tests/test_sh_tokenizer.py
+new file mode 100644
+index 0000000..19c7913
+--- /dev/null
++++ b/tokenize/shTokenizer/tests/test_sh_tokenizer.py
+@@ -0,0 +1,422 @@
++"""Tests for sh_tokenizer.py: golden fixtures plus focused unit tests."""
++import contextlib
++import io
++import os
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from unittest import mock
++
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parent
++sys.path.insert(0, str(ROOT))
++
++import sh_tokenizer  # noqa: E402
++
++FIXTURES = HERE / "fixtures"
++EXPECTED = HERE / "expected"
++SCRIPT = ROOT / "sh_tokenizer.py"
++
++
++def tokenize(src: bytes, single: bool = False) -> bytes:
++    return sh_tokenizer.render(src, sh_tokenizer.tokenize(src, single), False)
++
++
++def token_lines(src: bytes, single: bool = False) -> list[bytes]:
++    """Token lines only (markers and blank lines dropped)."""
++    out = tokenize(src, single).split(b"\n")
++    return [line for line in out[1:] if b"|" in line and not line.startswith(b"DECL|")]
++
++
++class GoldenFixturesTest(unittest.TestCase):
++
++    def test_fixtures_match_expected_output(self):
++        # NAME.sh.token holds the --position output, NAME.sh.nopos.token the default one.
++        for fixture in sorted(FIXTURES.glob("*.sh")):
++            src = fixture.read_bytes()
++            records = sh_tokenizer.tokenize(src)
++            for suffix, with_position in ((".token", True), (".nopos.token", False)):
++                expected = EXPECTED / (fixture.name + suffix)
++                with self.subTest(expected.name):
++                    self.assertEqual(sh_tokenizer.render(src, records, with_position), expected.read_bytes())
++
++
++class HeredocScannerTest(unittest.TestCase):
++
++    def bodies(self, src: bytes) -> list[bytes]:
++        return [src[h.body_start:h.body_end] for h in sh_tokenizer.scan_heredocs(src)]
++
++    def test_heredoc_followed_by_and_and(self):
++        self.assertEqual(self.bodies(b"cat >x <<-\\EOF &&\n\ta\n\tEOF\necho\n"), [b"\ta\n"])
++
++    def test_several_heredocs_on_one_line(self):
++        src = b"cmd <<A 6<<-'B' 7<<\"C\"\na\nA\n\tb\n\tB\nc\nC\nnext\n"
++        self.assertEqual(self.bodies(src), [b"a\n", b"\tb\n", b"c\n"])
++        fds = [src[h.io_start:h.op_start] for h in sh_tokenizer.scan_heredocs(src)]
++        self.assertEqual(fds, [b"", b"6", b"7"])
++
++    def test_not_a_heredoc(self):
++        for src in (b"echo '<<EOF'\n", b'echo "<<EOF"\n', b"# <<EOF\n", b"x=$((1<<2))\n",
++                    b"cat <<<word\n", b"echo a\\<<b\n"):
++            with self.subTest(src):
++                self.assertEqual(self.bodies(src), [])
++
++    def test_arithmetic_command_is_not_a_heredoc(self):
++        # As in $(( )), << is a shift inside (( )), whether alone, after if or in for;
++        # bash prints y=4 and runs the echo of the last line.
++        for src in (b'x=1\n(( y = x << 2 ))\necho "y=$y"\necho after\n',
++                    b"if ((1 << 2)); then echo yes; fi\necho after\n",
++                    b"for ((i = 1; i << 2 < 8; i++)); do echo $i; done\necho after\n"):
++            with self.subTest(src):
++                self.assertEqual(self.bodies(src), [])
++
++    def test_heredoc_inside_backquotes(self):
++        # Backquotes hold code, as $( ) does: bash reads this body and prints [body Y].
++        self.assertEqual(self.bodies(b"x=`cat <<EOF\nbody $y\nEOF\n`\necho \"[$x]\"\n"), [b"body $y\n"])
++        # A comment inside backquotes ends at the closing backquote (bash prints [a]).
++        self.assertEqual(self.bodies(b"x=`echo a #c`; cat <<EOF\nbody\nEOF\n"), [b"body\n"])
++
++    def test_crlf_heredoc(self):
++        # CR is not a blank for the shell: in a CRLF file the delimiter word is EOF\r, which
++        # the terminator line matches (bash prints the body and runs the echo).
++        self.assertEqual(self.bodies(b"cat <<EOF\r\nbody\r\nEOF\r\necho after\r\n"), [b"body\r\n"])
++
++    def test_hash_after_an_expansion_is_not_a_comment(self):
++        # The word goes on after the ) of $( ) or $(( )): bash prints a#b and reads the body.
++        for src in (b"echo $(echo a)#b <<EOF\nbody\nEOF\necho after\n",
++                    b"echo $((1))#b <<EOF\nbody\nEOF\necho after\n"):
++            with self.subTest(src):
++                self.assertEqual(self.bodies(src), [b"body\n"])
++
++    def test_line_continuation_inside_the_delimiter(self):
++        # bash joins the continued line, so the delimiter is EOF.
++        self.assertEqual(self.bodies(b"cat <<EO\\\nF\nbody\nEOFF\nEOF\necho after\n"), [b"body\nEOFF\n"])
++
++    def test_missing_terminator_runs_to_end_of_file(self):
++        self.assertEqual(self.bodies(b"cat <<EOF\nno end\n"), [b"no end\n"])
++
++    def test_body_starts_after_a_multiline_string(self):
++        src = b"cat <<EOF; echo 'a\nb'\nbody\nEOF\n"
++        self.assertEqual(self.bodies(src), [b"body\n"])
++
++    def test_dash_terminator_indented_with_spaces_does_not_close(self):
++        # <<- removes leading tabs only, as bash does.
++        self.assertEqual(self.bodies(b"cat <<-EOF\n  EOF\nEOF\n"), [b"  EOF\n"])
++
++    def test_operator_on_the_last_line_without_newline(self):
++        self.assertEqual(self.bodies(b"cat <<EOF"), [b""])
++
++    def test_empty_delimiter_ends_at_the_first_empty_line(self):
++        self.assertEqual(self.bodies(b"cat <<''\nbody\n\nafter\n"), [b"body\n"])
++
++
++class TokenizerTest(unittest.TestCase):
++
++    def test_heredoc_text_is_never_code(self):
++        src = b"cat >x <<-\\EOF &&\n\ttest_expect_success 'a' 'b'\n\tEOF\n"
++        out = tokenize(src)
++        self.assertNotIn(b"begin_test", out)
++        self.assertIn(b"heredoc|test_expect_success", out)
++
++    def test_single_strings_mode(self):
++        src = b"echo \"a $b c\" 'd e'\ncat <<EOF\nx y\nEOF\n"
++        self.assertEqual(token_lines(src, single=True), [
++            b"command|echo", b'literal|"a $b c"', b"literal|'d e'",
++            b"command|cat", b"op|<<", b"heredoc_delim|EOF", b"heredoc|x y", b"heredoc_delim|EOF",
++        ])
++
++    def test_single_strings_mode_with_heredoc_inside_a_string(self):
++        # t/t5329-pack-objects-cruft.sh: the heredoc text must not be emitted twice.
++        src = b'x="$(cat <<-EOF\n\tbody\n\tEOF\n)" &&\necho\n'
++        lines = token_lines(src, single=True)
++        self.assertEqual(lines.count(b"heredoc|body"), 1)
++        self.assertIsNone(sh_tokenizer.check(src, sh_tokenizer.tokenize(src, True)))
++
++    def test_body_commands_are_recognised_by_name(self):
++        for name in (b"test_expect_merge_algorithm failure success", b"test_expect_success_multi",
++                     b"test_expect_$RESULT", b"test_expect_${4:-success}", b"test_perf_w_drop_caches",
++                     b"test_size"):
++            with self.subTest(name):
++                out = tokenize(name + b" 'title' '\n\tgit add x\n'\n")
++                self.assertIn(b"begin_test", out)
++                self.assertIn(b"command|git", out)
++        out = tokenize(b"test_debug 'cat x'\n")
++        self.assertIn(b"DECL|test|test_debug\n", out)
++        self.assertIn(b"command|cat", out)
++        # Helpers whose last argument is not code, though named like test commands.
++        for src in (b"sed 's/a/b/\n' x\n", b"test_expect_code 1 git diff --exit-code\n",
++                    b"test_perf_on_all git status\n", b"test_expect_missing a/b\n"):
++            with self.subTest(src):
++                out = tokenize(src)
++                self.assertNotIn(b"begin_test", out)
++                self.assertNotIn(b"command|" + src.split()[-1], out)
++
++    def test_quote_splice_keeps_the_body_as_code(self):
++        # Adding '\'' to a body must not turn its other lines from code into text.
++        plain = token_lines(b"test_expect_success 't' '\n\tgit add x &&\n\techo hi\n'\n")
++        spliced = token_lines(b"test_expect_success 't' '\n\tgit add x &&\n\techo '\\''hi'\\''\n'\n")
++        unchanged = plain.index(b"word|hi")  # tokens before the edited line
++        self.assertEqual(plain[:unchanged], spliced[:unchanged])
++        self.assertIn(b"string|hi", spliced)
++
++    def test_double_quoted_body_is_code(self):
++        # t/t9106-git-svn-commit-diff-clobber.sh: switching the body from double to
++        # single quotes must not change the kind of its tokens, line continuations included.
++        double = token_lines(b'test_expect_success \'t\' "\n\tgit reset \\\n\t\t--hard &&\n'
++                             b'\tgit commit -m \\"x\\"\n"\n')
++        single = token_lines(b"test_expect_success 't' '\n\tgit reset \\\n\t\t--hard &&\n"
++                             b"\tgit commit -m \"x\"\n'\n")
++        self.assertIn(b"word|--hard", double)
++        self.assertIn(b"op|\\", double)
++        self.assertEqual([t for t in double if not t.startswith(b"quote|")],
++                         [t for t in single if not t.startswith(b"quote|")])
++
++    def test_heredoc_in_a_double_quoted_body_has_one_pair_of_markers(self):
++        # The heredoc in $( ) is found both in the file and in the logical text of the body.
++        out = tokenize(b'test_expect_success \'t\' "\n\tx=$(cat <<-EOF\n\ta\n\tEOF\n\t) &&\n\techo\n"\n')
++        self.assertEqual(out.count(b"begin_heredoc"), 1)
++        self.assertEqual(out.count(b"end_heredoc"), 1)
++        self.assertIn(b"heredoc|a", out)
++        # A heredoc found only in the body keeps both markers, even when one of them lands
++        # on the bytes of a heredoc of the file (here the end, on the operator of <<E).
++        src = b"test_expect_success '<<\\&\n'\\'<<E"
++        self.assertIsNone(sh_tokenizer.check(src, list(sh_tokenizer.Tokenizer(src, False).run().sorted_records())))
++
++    def test_expansion_before_a_splice_ends_its_name(self):
++        # In '...'"$x"'_suffix' the shell expands $x before the body runs and then adds
++        # _suffix; with $x unquoted too. Inside single quotes, $x_suffix is one name for
++        # the eval that runs the body, and stays one.
++        for src in (b"test_expect_success 't' '\n\techo '\"$x\"'_suffix\n'\n",
++                    b"test_expect_success 't' '\n\techo '$x'_suffix\n'\n"):
++            with self.subTest(src):
++                lines = token_lines(src)
++                self.assertIn(b"variable|x", lines)
++                self.assertIn(b"word|_suffix", lines)
++        lines = token_lines(b"test_expect_success 't' 'echo $x'\"_suffix\"\n")
++        self.assertIn(b"variable|x'\"_suffix", lines)
++
++    def test_ansi_c_and_translated_pieces_lose_their_quotes(self):
++        # t/t9902-completion.sh: in '...'$'sep\034dir''...' the shell hands the body an
++        # unquoted word; and $"x y" is a translated string, not the variable x.
++        lines = token_lines(b"test_expect_success 't' 'echo '$'sep\\034dir'' x'\n")
++        self.assertIn(b"word|sep\\034dir", lines)
++        self.assertNotIn(b"quote|$'", lines)
++        lines = token_lines(b"test_expect_success 't' 'echo '$\"x y\"''\n")
++        self.assertNotIn(b"variable|x", lines)
++        self.assertIn(b"word|x", lines)
++
++    def test_unquoted_word_in_a_concatenated_body(self):
++        # t/t9402-git-cvsserver-refs.sh: 'v1.2' inside a single-quoted body leaves v1.2
++        # unquoted; the body must still be code.
++        spliced = token_lines(b"test_expect_success 't' '\n\tgit tag 'v1.2' &&\n\techo b >adir/b\n'\n")
++        quoted = token_lines(b"test_expect_success 't' '\n\tgit tag \"v1.2\" &&\n\techo b >adir/b\n'\n")
++        self.assertIn(b"op|>", spliced)
++        self.assertEqual(spliced[spliced.index(b"op|&&"):], quoted[quoted.index(b"op|&&"):])
++
++    def test_any_body_form_is_code(self):
++        # Removing inner quotes or a quoted expansion from a body must not change the kind
++        # of the tokens of its other lines: t/t2020-checkout-detach.sh ("yes" inside a
++        # double-quoted body), t/t9137-git-svn-dcommit-clobber-series.sh ("$PERL_PATH")
++        # and t/t4150-am.sh ('1,/^$/d', which tree-sitter-bash splits at the lone `$`).
++        pairs = (
++            (b'test_expect_success \'t\' "\n\tX="yes" git co &&\n\tcheck\n"\n',
++             b'test_expect_success \'t\' "\n\tX=yes git co &&\n\tcheck\n"\n'),
++            (b'test_expect_success \'t\' "\n\t"$PERL_PATH" -p file &&\n\tcheck\n"\n',
++             b'test_expect_success \'t\' "\n\tperl -p file &&\n\tcheck\n"\n'),
++            (b"test_expect_success 't' '\n\tsed -e '1,/^$/d' >out &&\n\tcheck\n'\n",
++             b"test_expect_success 't' '\n\tsed -e \"1,/^$/d\" >out &&\n\tcheck\n'\n"),
++        )
++        for before, after in pairs:
++            with self.subTest(before):
++                old, new = token_lines(before), token_lines(after)
++                self.assertIn(b"command|check", old)
++                self.assertEqual(old[old.index(b"op|&&"):], new[new.index(b"op|&&"):])
++
++    def test_numbers_only_in_arithmetic_and_redirections(self):
++        self.assertEqual(token_lines(b"exit 1\necho x >&2 2>e\ny=$((1 + 2))\n"), [
++            b"command|exit", b"word|1",
++            b"command|echo", b"word|x", b"op|>&", b"number|2", b"number|2", b"op|>", b"word|e",
++            b"variable|y", b"op|=", b"op|$((", b"number|1", b"op|+", b"number|2", b"op|))",
++        ])
++        # [ ], [[ ]] and test compare words; (( )) and the (( )) of for are arithmetic.
++        self.assertEqual(token_lines(b"[ $x -eq 1 ]\n[[ $x -eq 1 ]]\ntest $x -eq 1\n"), [
++            b"op|[", b"op|$", b"variable|x", b"word|-eq", b"word|1", b"op|]",
++            b"op|[[", b"op|$", b"variable|x", b"word|-eq", b"word|1", b"op|]]",
++            b"command|test", b"op|$", b"variable|x", b"word|-eq", b"word|1",
++        ])
++        self.assertEqual(token_lines(b"(( 2 ))\nfor ((i = 0; i < 3; i++)); do echo 4; done\n"), [
++            b"op|((", b"number|2", b"op|))",
++            b"keyword|for", b"op|((", b"variable|i", b"op|=", b"number|0", b"op|;", b"word|i", b"op|<",
++            b"number|3", b"op|;", b"word|i", b"op|++", b"op|))", b"op|;",
++            b"keyword|do", b"command|echo", b"word|4", b"op|;", b"keyword|done",
++        ])
++
++    def test_line_continuation(self):
++        self.assertEqual(token_lines(b"a \\\n  b\n"), [b"command|a", b"op|\\", b"word|b"])
++
++    def test_empty_heredoc_keeps_markers_together(self):
++        out = tokenize(b"cat <<EOF\nEOF\n")
++        self.assertIn(b"begin_heredoc\nend_heredoc\n\n", out)
++
++    def test_positions(self):
++        out = sh_tokenizer.render(b"a\n  b\n", sh_tokenizer.tokenize(b"a\n  b\n"), True).split(b"\n")
++        self.assertIn(b"1:1|command|a", out)
++        self.assertIn(b"2:3|command|b", out)
++        self.assertEqual(out[0][:4], b"-:-|")
++
++    def test_positions_count_characters(self):
++        src = "echo Ã© x\n".encode()
++        out = sh_tokenizer.render(src, sh_tokenizer.tokenize(src), True).split(b"\n")
++        self.assertIn(b"1:8|word|x", out)
++
++    def test_positions_inside_a_double_quoted_body(self):
++        src = b'test_expect_success \'t\' "\n\tgit commit -m \\"x\\"\n"\n'
++        out = sh_tokenizer.render(src, sh_tokenizer.tokenize(src), True).split(b"\n")
++        for line in (b"2:2|command|git", b"2:16|quote|\\", b'2:17|quote|"', b"2:18|string|x"):
++            self.assertIn(line, out)
++
++    def test_word_with_invalid_utf8_is_one_token(self):
++        # tree-sitter-bash cuts a word at every byte that is not valid UTF-8; for the shell
++        # it is one word, and no token may end inside a multi-byte sequence.
++        self.assertEqual(token_lines(b"echo \xe2\x82 b\n"), [b"command|echo", b"word|\xe2\x82", b"word|b"])
++        self.assertEqual(token_lines(b"echo a\xe2\x82b c\n"), [b"command|echo", b"word|a\xe2\x82b", b"word|c"])
++        self.assertEqual(token_lines(b"echo a\xe9$y\xe9b\n"),
++                         [b"command|echo", b"word|a\xe9", b"op|$", b"variable|y", b"word|\xe9b"])
++
++    def test_form_feed_and_vertical_tab_are_kept(self):
++        # Only space, tab, CR and LF are whitespace: a form feed or a vertical tab is
++        # never dropped (tree-sitter-bash still cuts an unquoted word at it).
++        self.assertEqual(token_lines(b"echo \x0c x\x0by\n"),
++                         [b"command|echo", b"word|\x0c", b"word|x", b"word|\x0b", b"word|y"])
++        self.assertIn(b"DECL|test|test_expect_success a\x0cb\n", tokenize(b"test_expect_success 'a\x0cb' 'true'\n"))
++
++    def test_body_depth_limit(self):
++        # Bodies are tokenized as code down to MAX_BODY_DEPTH nested test commands; the body
++        # of a deeper one is left as it is (here the word `echo`, not the command).
++        src = b'test_debug \'test_debug "test_debug \\"test_debug echo\\""\'\n'
++        lines = token_lines(src)
++        self.assertEqual(lines.count(b"command|test_debug"), 4)
++        self.assertIn(b"word|echo", lines)
++
++    def test_garbage_never_fails(self):
++        for src in (b"", b"\n\n", b"if then fi fi ((( ''' \"", b"cat <<\n", b"\xff\xfe\x00 \x80",
++                    b"test_expect_success 'x' '", b"f() {"):
++            with self.subTest(src):
++                out = tokenize(src)
++                self.assertTrue(out.startswith(sh_tokenizer.UNIT_HEADER))
++                self.assertTrue(out.endswith(b"end_unit\n\n"))
++                self.assertNotIn(b"\nunknown|", out)
++                self.assertIsNone(sh_tokenizer.check(src, sh_tokenizer.tokenize(src)))
++
++    def test_quoted_string_inside_a_syntax_error(self):
++        # tree-sitter-bash parses single-quoted and $'...' strings as leaves; inside an ERROR
++        # node they keep the string rules instead of joining the loose words.
++        self.assertEqual(token_lines(b"case 'a b' in\n"), [
++            b"word|case", b"quote|'", b"string|a", b"string|b", b"quote|'", b"word|in"])
++        self.assertIn(b"begin_string", tokenize(b"case $'a' in\n"))
++
++    def test_zero_width_missing_node_is_ignored(self):
++        # tree-sitter inserts a MISSING raw_string of width zero after `""`; its markers
++        # must not end up as end_string before begin_string.
++        src = b"''$((\"\">&2&&"
++        records = list(sh_tokenizer.Tokenizer(src, False).run().sorted_records())
++        self.assertIsNone(sh_tokenizer.check(src, records))
++
++    def test_heredoc_markers_nest_inside_enclosing_nodes(self):
++        # A body without terminator ends with the function or string that tree-sitter
++        # stretches to the end of the file, and an empty body can end a test body: the
++        # heredoc markers must stay inside the node around them.
++        for src in (b'e(){case"1" in)ro<<O\n;\n', b'<<f "\x00n"|\ni'):
++            with self.subTest(src):
++                records = list(sh_tokenizer.Tokenizer(src, False).run().sorted_records())
++                self.assertIsNone(sh_tokenizer.check(src, records))
++        out = tokenize(b'test_expect_success \'t\' "cat <<EOF"\necho after\n')
++        self.assertLess(out.index(b"end_heredoc"), out.index(b"end_test"))
++
++    def test_crossing_nodes_still_nest(self):
++        # tree-sitter can end a node inside a heredoc body, which it sees blanked (here a
++        # string, or a function closed by a MISSING token), and a test with a `- <<T` body
++        # ends after that body, maybe after the function around it: the markers must
++        # still nest.
++        for src in (b'<<f "\x00n"|\nt\n', b"'\x00d\"'<<E\n_\n", b'e(){case"1" in)ro<<O\n\t\n)',
++                    b"l(){)\ntest_expect_success '' -<<T\ni"):
++            with self.subTest(src):
++                records = list(sh_tokenizer.Tokenizer(src, False).run().sorted_records())
++                self.assertIsNone(sh_tokenizer.check(src, records))
++
++    def test_dash_body_inside_a_syntax_error_is_code(self):
++        # The test command is inside a tree-sitter ERROR node here; its `- <<\EOT` body
++        # must come out as without the broken `if then` before it.
++        src = b"test_expect_success 'x' - <<\\EOT\n\tgit add a\nEOT\n"
++        plain, broken = tokenize(src), tokenize(b"if then\n" + src)
++        self.assertIn(b"command|git", plain)
++        self.assertEqual(broken[broken.index(b"begin_test"):], plain[plain.index(b"begin_test"):])
++
++    def test_fallback_is_a_word_split(self):
++        # When the tokenizer raises or its output fails check(), the file comes out as
++        # plain words of kind `unknown`, with a warning on stderr.
++        src = b"echo 'a b'\n"
++        failures = {"check fails": mock.patch.object(sh_tokenizer, "check", return_value="forced"),
++                    "tokenizer raises": mock.patch.object(sh_tokenizer.Tokenizer, "run", side_effect=RuntimeError)}
++        for label, failure in failures.items():
++            with self.subTest(label):
++                with failure, contextlib.redirect_stderr(io.StringIO()) as err:
++                    lines = token_lines(src)
++                self.assertEqual(lines, [b"unknown|echo", b"unknown|'a", b"unknown|b'"])
++                self.assertIn("falling back to word split", err.getvalue())
++
++
++class CommandLineTest(unittest.TestCase):
++
++    def run_cli(self, *args):
++        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True)
++
++    def test_dispatcher_style_call(self):
++        fixture = FIXTURES / "01_simple_test.sh"
++        result = self.run_cli("--language=Sh", str(fixture))
++        self.assertEqual(result.returncode, 0)
++        self.assertEqual(result.stdout, (EXPECTED / "01_simple_test.sh.nopos.token").read_bytes())
++
++    def test_output_argument(self):
++        fixture = FIXTURES / "01_simple_test.sh"
++        with tempfile.TemporaryDirectory() as tmp:
++            output = Path(tmp) / "out.token"
++            result = self.run_cli(str(fixture), str(output))
++            self.assertEqual(result.returncode, 0)
++            self.assertEqual(result.stdout, b"")
++            self.assertEqual(output.read_bytes(), (EXPECTED / "01_simple_test.sh.nopos.token").read_bytes())
++
++    def test_position_option(self):
++        result = self.run_cli("--position", str(FIXTURES / "13_non_utf8.sh"))
++        self.assertEqual(result.returncode, 0)
++        self.assertEqual(result.stdout, (EXPECTED / "13_non_utf8.sh.token").read_bytes())
++
++    def test_strings_option(self):
++        fixture = FIXTURES / "01_simple_test.sh"
++        src = fixture.read_bytes()
++        result = self.run_cli("--strings=single", str(fixture))
++        self.assertEqual(result.returncode, 0)
++        self.assertEqual(result.stdout, sh_tokenizer.render(src, sh_tokenizer.tokenize(src, True), False))
++
++    def test_unreadable_file(self):
++        result = self.run_cli(str(HERE / "does-not-exist.sh"))
++        self.assertEqual(result.returncode, 1)
++        self.assertIn(b"cannot read", result.stderr)
++
++    def test_wrong_language(self):
++        self.assertEqual(self.run_cli("--language=C", str(FIXTURES / "01_simple_test.sh")).returncode, 2)
++
++    def test_usage_errors(self):
++        # Unknown option, extra argument and no file: exit status 2, as in rust_tokenizer.
++        fixture = str(FIXTURES / "01_simple_test.sh")
++        for args in (("--bogus", fixture), (fixture, os.devnull, "extra"), ()):
++            with self.subTest(args):
++                result = self.run_cli(*args)
++                self.assertEqual(result.returncode, 2)
++                self.assertIn(b"usage:", result.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tokenize/t/tokenizeSh.t b/tokenize/t/tokenizeSh.t
+new file mode 100644
+index 0000000..741c498
+--- /dev/null
++++ b/tokenize/t/tokenizeSh.t
+@@ -0,0 +1,67 @@
++#!/usr/bin/env perl
++
++use strict;
++use warnings;
++use Test::More;
++use FindBin;
++use File::Temp qw(tempdir);
++
++my $dispatcher = "$FindBin::Bin/../tokenize.pl";
++my $shDir      = "$FindBin::Bin/../shTokenizer";
++my $fixture    = "$shDir/tests/fixtures/01_simple_test.sh";
++my $expected   = "$shDir/tests/expected/01_simple_test.sh.nopos.token";
++
++plan skip_all => "python3 with tree-sitter-bash not available (run inside devenv shell)"
++    unless system("python3 -c 'import tree_sitter, tree_sitter_bash' >/dev/null 2>&1") == 0;
++
++plan tests => 12;
++
++my $workdir = tempdir(CLEANUP => 1);
++
++sub slurp {
++    my ($file) = @_;
++    open(my $fh, '<', $file) or die "unable to read [$file]: $!";
++    local $/;
++    my $content = <$fh>;
++    return defined $content ? $content : '';
++}
++
++sub run_dispatcher {
++    my (@args) = @_;
++    my $out = "$workdir/stdout";
++    my $err = "$workdir/stderr";
++    my $status = system("perl '$dispatcher' " . join(' ', @args) . " > '$out' 2> '$err'");
++    return ($status, slurp($out), slurp($err));
++}
++
++{
++    my ($status, $out) = run_dispatcher("--language=Sh", "'$fixture'");
++    is($status, 0, "dispatching a .sh file as Sh succeeds");
++    is($out, slurp($expected), "dispatcher output matches the shTokenizer expected output");
++}
++
++{
++    my ($status, $out) = run_dispatcher("'$fixture'");
++    is($status, 0, "autodetecting .sh succeeds");
++    is($out, slurp($expected), "autodetected output matches the explicit --language=Sh run");
++}
++
++{
++    my ($status, $out) = run_dispatcher("--language=Sh", "--position", "'$fixture'");
++    is($status, 0, "--position is forwarded to the shell tokenizer");
++    like($out, qr/\A-:-\|begin_unit\|/, "markers are prefixed with -:-|");
++    like($out, qr/^2:1\|command\|test_expect_success$/m, "tokens are prefixed with LINE:COL|");
++}
++
++{
++    my ($status, $out) = run_dispatcher("--language=Sh", "--strings=single", "'$fixture'");
++    is($status, 0, "--strings=single is forwarded to the shell tokenizer");
++    like($out, qr/^literal\|'success is reported like this'\n/m, "the test title is one literal token");
++    unlike($out, qr/^string\|success\n/m, "the title is not split into words");
++}
++
++{
++    my ($status, $out, $err) = run_dispatcher("--language=Sh", "--strings=lines", "'$fixture'");
++    isnt($status, 0, "an invalid --strings value fails");
++    like($err, qr/invalid choice: 'lines'/, "the shell tokenizer rejects it");
++}
+diff --git a/tokenize/tokenize.pl b/tokenize/tokenize.pl
+index 9b65044..640318b 100755
+--- a/tokenize/tokenize.pl
++++ b/tokenize/tokenize.pl
+@@ -34,6 +34,7 @@ my %extensions = (
+                   ".am" => "M4",
+                   ".ac" => "M4",
+                   ".rs" => "Rust",
++                  ".sh" => "Sh",
+                  );
+ 
+ my $basedir = dirname($0);
+@@ -43,6 +44,7 @@ $basedir = "." if ($basedir eq "");
+ my $srcMlparser = "$basedir/tokenizeSrcMl.pl";
+ my $m4Parser    = "$basedir/m4Tokenizer/m4.py";
+ my $rustParser  = "$basedir/rustTokenizer/target/release/rust_tokenizer";
++my $shParser    = "$basedir/shTokenizer/sh_tokenizer.py";
+ 
+ 
+ my %parsers = ("C" => $srcMlparser,
+@@ -50,6 +52,7 @@ my %parsers = ("C" => $srcMlparser,
+                "Java" => $srcMlparser,
+                "M4" => $m4Parser,
+                "Rust" => $rustParser,
++               "Sh" => $shParser,
+               );
+ 
+ 
+@@ -59,11 +62,12 @@ my $usage = "
+ Usage $0 [options] <sourcefilename> <outputfile>*
+ 
+ Options:
+-   --language=<C/C++/Java/m4/Rust>
++   --language=<C/C++/Java/m4/Rust/Sh>
+    --position
+    --srcml=<path>          (forwarded to srcML-based parsers only)
+    --srcml2token=<path>    (forwarded to srcML-based parsers only)
+    --ctags=<path>          (forwarded to srcML-based parsers only)
++   --strings=<word/single> (forwarded to the Sh parser only; default: word)
+ ";
+ 
+ 
+@@ -72,10 +76,13 @@ my $verbose;
+ my $position = 0;
+ # srcML-specific options. Accepted here so a single caller (e.g. BFG_TOKENIZE_CMD)
+ # can pin the binary paths once and have them reach tokenizeSrcMl.pl without knowing
+-# which language each blob is. For non-srcML parsers (Rust, M4) these are ignored.
++# which language each blob is. For non-srcML parsers (Rust, M4, Sh) these are ignored.
+ my $srcmlPath = "";
+ my $srcml2tokenPath = "";
+ my $ctagsPath = "";
++# Sh-specific option, accepted here for the same reason: it reaches sh_tokenizer.py
++# and is ignored for every other language.
++my $strings = "";
+ 
+ GetOptions (
+             "language=s"      => \$language,
+@@ -83,7 +90,8 @@ GetOptions (
+             "verbose"         => \$verbose,
+             "srcml=s"         => \$srcmlPath,
+             "srcml2token=s"   => \$srcml2tokenPath,
+-            "ctags=s"         => \$ctagsPath)
++            "ctags=s"         => \$ctagsPath,
++            "strings=s"       => \$strings)
+   or die($usage);
+ 
+ 
+@@ -160,6 +168,9 @@ sub Tokenize {
+         push @command, "--srcml2token=$srcml2tokenPath" if $srcml2tokenPath ne "";
+         push @command, "--ctags=$ctagsPath"             if $ctagsPath ne "";
+     }
++    if ($parsers{$language} eq $shParser) {
++        push @command, "--strings=$strings" if $strings ne "";
++    }
+     push @command, $input;
+ 
+     if ($output) {
+diff --git a/tokenizeByBlobId/t/tokenBySha.t b/tokenizeByBlobId/t/tokenBySha.t
+index 5dd7d30..e9f6344 100644
+--- a/tokenizeByBlobId/t/tokenBySha.t
++++ b/tokenizeByBlobId/t/tokenBySha.t
+@@ -2,7 +2,7 @@
+ 
+ use strict;
+ use warnings;
+-use Test::More tests => 18;
++use Test::More tests => 20;
+ use FindBin;
+ use File::Temp qw(tempdir);
+ use Digest::SHA qw(sha1_hex);
+@@ -87,6 +87,17 @@ my $memoFile = "$memoDir/" . substr($sha1, 0, 2) . "/" . substr($sha1, 2, 2) . "
+     like($out, qr/^STUB-TOKENIZER\n--language=C\+\+\n/, ".cpp maps to --language=C++");
+ }
+ 
++{
++    my ($status, $out, $err) = run_tokenbysha("echo hi\n",
++        BFG_MEMO_DIR     => $memoDir,
++        BFG_TOKENIZE_CMD => $stub,
++        BFG_BLOB         => "6" x 40,
++        BFG_FILENAME     => "t0000-basic.sh",
++    );
++    is($status, 0, ".sh run succeeds");
++    like($out, qr/^STUB-TOKENIZER\n--language=Sh\n/, ".sh maps to --language=Sh");
++}
++
+ {
+     my $failedContent = "int failure;\n";
+     my $failedSha1 = sha1_hex($failedContent);
+diff --git a/tokenizeByBlobId/tokenBySha.pl b/tokenizeByBlobId/tokenBySha.pl
+index f1a91c0..97a2e2d 100755
+--- a/tokenizeByBlobId/tokenBySha.pl
++++ b/tokenizeByBlobId/tokenBySha.pl
+@@ -60,6 +60,7 @@ my %mapLang = (
+                "ac" => "M4",
+                "am" => "M4",
+                "rs" => "Rust",
++               "sh" => "Sh",
+               );
+ 
+ 

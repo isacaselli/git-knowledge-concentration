@@ -1,0 +1,1 @@
+fonte: EllianCarlos/cbsoft-vem2026-corporate-truck-factor, pipeline/data/affiliation.csv
