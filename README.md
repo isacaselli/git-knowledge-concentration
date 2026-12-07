@@ -12,7 +12,7 @@ Every analysis uses `git/git` at commit `18e66859d87fb4b76599f73460b54f0848c76b1
 | `line-authorship/` | authorship by line: files added to the replication package of Pilone et al. (2026) to mine `git/git` and compare it with the 80 projects of that study, plus integration and trailers |
 | `token-authorship/` | authorship by token with cregit, the shell tokenizer and the corporate affiliation by e-mail domain |
 | `git-contribution/` | versions 1 and 2 of the `includeIf "hostname:"` patch series sent to the Git mailing list |
-| `poster/` | the poster (LaTeX source and PDFs in A1 and A0) |
+| `poster/` | the poster (LaTeX source and PDF in A0) |
 
 Data with names and e-mail addresses of contributors is not included. The steps below
 regenerate it from the public history of `git/git`.
@@ -137,6 +137,8 @@ memory for DuckDB. Run the steps below from `token-authorship/`.
 ## Poster
 
     cd poster && latexmk -pdf poster.tex
+
+The source is set in A1; `poster-A0.pdf` is the same page scaled to A0.
 
 ## References
 
