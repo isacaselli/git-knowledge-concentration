@@ -1,0 +1,250 @@
+From 851aea7b8da9f0d3cef9fb4d86bfd946dd46439c Mon Sep 17 00:00:00 2001
+From: Isabella Caselli <bellacaselli20@gmail.com>
+Date: Sat, 10 Oct 2026 11:30:05 -0300
+Subject: [PATCH 2/3] feat(tokenize): route .sh files to the sh tokenizer
+
+CregitLanguages.pm maps .sh to Sh, runs shTokenizer/sh_tokenizer.py
+for it and adds Sh to the default mask, so a run without --mask now
+tokenizes shell scripts. tokenize.pl lists Sh in its usage.
+
+tokenizerIdentity.pl digests, for .sh, the tree-sitter runtime and
+bash grammar that sh_tokenizer.py --library-paths names, as it digests
+the libsrcml that srcml2token names. It stops when the tokenizer does
+not name them. tokenizerIdentity.t gives its fixture a stub tokenizer
+that names two library files, and checks that a change to the
+tokenizer or to either library moves the .sh identity only.
+
+The devenv Python gets the tree-sitter and tree-sitter-bash packages.
+
+Both tokenize.pl and CregitLanguages.pm are in the identity of every
+extension, so existing blob maps need --retokenize or a fresh run.
+The new packages change the devenv shell environment, which is in
+the RUNPATH of a freshly built srcml2token.
+---
+ README.md                     |  9 +++++----
+ devenv.nix                    |  3 ++-
+ tests/t/tokenizerIdentity.t   | 30 ++++++++++++++++++++++++++++++
+ tokenize/CregitLanguages.pm   |  4 ++++
+ tokenize/tokenize.pl          |  4 ++--
+ tokenize/tokenizerIdentity.pl | 23 ++++++++++++++++++++++-
+ 6 files changed, 65 insertions(+), 8 deletions(-)
+
+diff --git a/README.md b/README.md
+index dfae65f..d5bce41 100644
+--- a/README.md
++++ b/README.md
+@@ -38,9 +38,9 @@ the checkout — the repo ships an [`.envrc`](./.envrc), so the devenv shell the
+ activates automatically whenever you `cd` in, and typing `devenv shell` is no
+ longer needed.
+ 
+-By default every file the tokenizer can parse is tokenized — C, C++, Java and
+-Rust, case-insensitively. The default mask is derived from the tokenizer's own
+-extension table, so it cannot drift from it; print it with `perl
++By default every file the tokenizer can parse is tokenized — C, C++, Java,
++Rust and sh, case-insensitively. The default mask is derived from the
++tokenizer's own extension table, so it cannot drift from it; print it with `perl
+ tokenize/fileMask.pl`. Pass `--mask` to narrow it to one language. `.am`/`.ac`
+ are routed to the m4 parser but are not in the default mask, because that parser
+ mis-lexes real autotools quoting (see `%MASKED_LANGUAGES` in
+@@ -90,6 +90,7 @@ This builds, in dependency order:
+ | ------------------------------------------------------------- | ------------------- | ------------------------- |
+ | `tokenize/srcMLtoken/srcml2token`                              | srcML tokenizer     | gcc + xerces-c + libsrcml |
+ | `tokenize/rustTokenizer` binary                                | Rust tokenizer      | cargo                     |
++| `tokenize/shTokenizer/sh_tokenizer.py` (no build step)         | sh tokenizer        | python3 + tree-sitter-bash |
+ | `blobExec/target/scala-2.13/blobExec-0.1.0-assembly.jar`       | tokenization driver | sbt, JDK 21               |
+ | `{slickGitLog,persons,remapCommits}/target/scala-2.10/*-one-jar.jar` | history / persons / remap tools | sbt 0.13, JDK 8 |
+ 
+@@ -161,7 +162,7 @@ Flags (see `./run_pipeline_process.sh --help` for the full list):
+ | `--repo-url`          | git URL or local path of the repository to process         | **required**                     |
+ | `--repo-name`         | short name prefixed to the output files                    | derived from `--repo-url`        |
+ | `--commit-url`        | base URL for commit links in the generated HTML            | `<repo-url minus .git>/commit/`  |
+-| `--mask`              | regex of files to tokenize (C, C++, Java, Rust); quote it   | `perl tokenize/fileMask.pl`      |
++| `--mask`              | regex of files to tokenize (C, C++, Java, Rust, sh); quote it | `perl tokenize/fileMask.pl`      |
+ | `--work`              | working/output directory                                   | `../cregit-files`                |
+ | `--memo-dir`          | where to memoize tokenized blobs; outside `--work` it survives the full-run wipe | `<work>/memo` |
+ | `--mode` / `--shards` | tokenizer walk mode / shard count for `sharded`            | `pipeline` / `4`                 |
+diff --git a/devenv.nix b/devenv.nix
+index f960817..360c861 100644
+--- a/devenv.nix
++++ b/devenv.nix
+@@ -56,7 +56,8 @@ in
+     perlEnv
+ 
+     # pytest must come from this python: the system one's duckdb will not load.
+-    (pkgs.python3.withPackages (ps: [ ps.duckdb ps.pytest ]))
++    # tree-sitter + tree-sitter-bash: the shell tokenizer.
++    (pkgs.python3.withPackages (ps: [ ps.duckdb ps.pytest ps.tree-sitter ps.tree-sitter-bash ]))
+   ];
+ 
+   # Scala 2.13 + sbt 1.x needs a modern JDK; the legacy sbt 0.13 hack is gone.
+diff --git a/tests/t/tokenizerIdentity.t b/tests/t/tokenizerIdentity.t
+index 49e4d14..5fa8fd5 100644
+--- a/tests/t/tokenizerIdentity.t
++++ b/tests/t/tokenizerIdentity.t
+@@ -30,6 +30,10 @@ sub fixture {
+     write_file("$tok/rustTokenizer/target/release/rust_tokenizer", "RUST TOKENIZER v1\n");
+     make_path("$tok/m4Tokenizer");
+     write_file("$tok/m4Tokenizer/m4.py", "M4 v1\n");
++    make_path("$tok/shTokenizer");
++    write_sh_tokenizer($dir, "v1");
++    write_file("$dir/tree-sitter",      "TREE-SITTER v1\n");
++    write_file("$dir/tree-sitter-bash", "TREE-SITTER-BASH v1\n");
+     write_srcml2token($dir, "v1");
+     write_file("$dir/libsrcml",    "LIBSRCML v1\n");
+     write_file("$dir/ctags",       "CTAGS v1\n");
+@@ -49,6 +53,12 @@ sub write_srcml2token {
+     write_file("$dir/srcml2token", "#!/bin/sh\n# SRCML2TOKEN $version\necho '$dir/libsrcml'\n");
+ }
+ 
++sub write_sh_tokenizer {
++    my ($dir, $version) = @_;
++    write_file("$dir/tokenize/shTokenizer/sh_tokenizer.py",
++               "#!/bin/sh\n# SH TOKENIZER $version\necho '$dir/tree-sitter'\necho '$dir/tree-sitter-bash'\n");
++}
++
+ sub identity {
+     my ($dir, @extra) = @_;
+     my @cmd = ("perl", "$dir/tokenize/tokenizerIdentity.pl",
+@@ -113,6 +123,18 @@ for my $component (qw(srcml2token libsrcml ctags)) {
+     is($a{rs}, $b{rs}, "changing $component leaves .rs alone");
+ }
+ 
++for my $component (qw(sh_tokenizer.py tree-sitter tree-sitter-bash)) {
++    my $d = fixture();
++    my ($before) = identity($d);
++    if ($component eq "sh_tokenizer.py") { write_sh_tokenizer($d, "v2") }
++    else                                 { write_file("$d/$component", "$component v2\n") }
++    my ($after) = identity($d);
++    my %b = as_map($before);
++    my %a = as_map($after);
++    isnt($a{sh}, $b{sh}, "changing $component moves the .sh identity");
++    is($a{c}, $b{c}, "changing $component leaves .c alone");
++}
++
+ # CregitSrcMl.pm is tokenizeSrcMl.pl's copy in the tokenizer worker.
+ for my $script (qw(tokenizeSrcMl.pl CregitSrcMl.pm)) {
+     my $d = fixture();
+@@ -169,6 +191,14 @@ for my $shared (qw(tokenize.pl CregitLanguages.pm)) {
+     is($out, "", "and prints no identity");
+ }
+ 
++{
++    my $d = fixture();
++    write_file("$d/tokenize/shTokenizer/sh_tokenizer.py", "#!/bin/sh\nexit 0\n");
++    my ($out, $status) = identity($d);
++    isnt($status, 0, "an sh tokenizer that does not name its tree-sitter libraries is fatal");
++    is($out, "", "and prints no identity");
++}
++
+ # ---------------------------------------------------------------------------
+ {
+     my ($all) = identity($dir, "--all-extensions");
+diff --git a/tokenize/CregitLanguages.pm b/tokenize/CregitLanguages.pm
+index 6d85fd0..076ce13 100644
+--- a/tokenize/CregitLanguages.pm
++++ b/tokenize/CregitLanguages.pm
+@@ -70,6 +70,8 @@ our %EXT_LANG = (
+     'am'   => 'M4',
+     # Rust
+     'rs'   => 'Rust',
++    # Shell
++    'sh'   => 'Sh',
+ );
+ 
+ # Languages the pipeline's file mask is allowed to select, i.e. the ones whose
+@@ -102,6 +104,7 @@ our %MASKED_LANGUAGES = (
+     'C++'  => 1,
+     'Java' => 1,
+     'Rust' => 1,
++    'Sh'   => 1,
+ );
+ 
+ # Language -> parser, relative to the tokenize/ directory. Every value must
+@@ -112,6 +115,7 @@ our %LANG_PARSER_REL = (
+     'Java' => 'tokenizeSrcMl.pl',
+     'M4'   => 'm4Tokenizer/m4.py',
+     'Rust' => 'rustTokenizer/target/release/rust_tokenizer',
++    'Sh'   => 'shTokenizer/sh_tokenizer.py',
+ );
+ 
+ # The parser every srcML-routed language shares. Named so callers can ask "is
+diff --git a/tokenize/tokenize.pl b/tokenize/tokenize.pl
+index ea4737b..5c8a863 100755
+--- a/tokenize/tokenize.pl
++++ b/tokenize/tokenize.pl
+@@ -42,7 +42,7 @@ my $usage = "
+ Usage $0 [options] <sourcefilename> <outputfile>*
+ 
+ Options:
+-   --language=<C/C++/Java/m4/Rust>
++   --language=<C/C++/Java/m4/Rust/Sh>
+    --position
+    --srcml=<path>          (forwarded to srcML-based parsers only)
+    --srcml2token=<path>    (forwarded to srcML-based parsers only)
+@@ -55,7 +55,7 @@ my $verbose;
+ my $position = 0;
+ # srcML-specific options. Accepted here so a single caller (e.g. BFG_TOKENIZE_CMD)
+ # can pin the binary paths once and have them reach tokenizeSrcMl.pl without knowing
+-# which language each blob is. For non-srcML parsers (Rust, M4) these are ignored.
++# which language each blob is. For non-srcML parsers (Rust, M4, Sh) these are ignored.
+ my $srcmlPath = "";
+ my $srcml2tokenPath = "";
+ my $ctagsPath = "";
+diff --git a/tokenize/tokenizerIdentity.pl b/tokenize/tokenizerIdentity.pl
+index af630f3..400c1c1 100755
+--- a/tokenize/tokenizerIdentity.pl
++++ b/tokenize/tokenizerIdentity.pl
+@@ -15,7 +15,8 @@
+ 
+ # Prints blobExec's --tokenizer-identity, ext=<sha256>,...: a digest of each
+ # extension's parser, tokenize.pl, CregitLanguages.pm and, for srcML languages,
+-# srcml2token, libsrcml, ctags and CregitSrcMl.pm. A change refuses old caches.
++# srcml2token, libsrcml, ctags and CregitSrcMl.pm; for sh, the tree-sitter runtime and
++# bash grammar that sh_tokenizer.py names. A change refuses old caches.
+ 
+ use strict;
+ use warnings;
+@@ -89,6 +90,21 @@ sub libsrcml_of {
+     return $path;
+ }
+ 
++# The tree-sitter runtime and the bash grammar decide sh tokens as libsrcml decides
++# srcML's, and like srcml2token the tokenizer names the files it loads.
++sub sh_libraries_of {
++    my ($shTokenizer) = @_;
++    open(my $ph, '-|', $shTokenizer, "--library-paths")
++        or die "tokenizerIdentity: cannot run [$shTokenizer]: $!\n";
++    my @paths = <$ph>;
++    close $ph;
++    chomp @paths;
++    die "tokenizerIdentity: [$shTokenizer] does not answer --library-paths, so the tree-sitter\n"
++      . "  libraries its tokens depend on cannot be digested. Run it inside devenv shell.\n"
++        if $? != 0 or not @paths;
++    return @paths;
++}
++
+ my %digestCache;
+ sub cached_digest {
+     my ($path) = @_;
+@@ -98,6 +114,7 @@ sub cached_digest {
+ 
+ my @pairs;
+ my $libsrcml;
++my $shLibraries;
+ for my $ext (@extensions) {
+     my $language = $CregitLanguages::EXT_LANG{$ext};
+     die "tokenizerIdentity: no language for extension [$ext]\n" unless defined $language;
+@@ -118,6 +135,10 @@ for my $ext (@extensions) {
+         $libsrcml //= libsrcml_of($srcml2tokenPath);
+         push @components, $libsrcml, "$basedir/CregitSrcMl.pm";
+     }
++    if ($language eq "Sh") {
++        $shLibraries //= [sh_libraries_of($parser)];
++        push @components, @$shLibraries;
++    }
+ 
+     my $combined = sha256_hex(join("\n", map { cached_digest($_) } @components));
+     push @pairs, "$ext=$combined";
+-- 
+2.43.0
+

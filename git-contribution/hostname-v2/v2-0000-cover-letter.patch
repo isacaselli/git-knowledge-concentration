@@ -1,0 +1,65 @@
+From 5a2bb2172a79ade1123f5ddf91f7dda894d6a1e7 Mon Sep 17 00:00:00 2001
+From: Isabella Caselli <bellacaselli20@gmail.com>
+Date: Thu, 15 Oct 2026 07:22:49 -0300
+Subject: [PATCH v2 0/3] Add hostname condition to includeIf
+
+This series adds a "hostname:" condition to includeIf, allowing a
+configuration file to be included only on machines whose hostname
+matches a pattern. It also adds GIT_HOSTNAME to "git var", so users
+can see which hostname Git uses for matching.
+
+Changes since v1 [1]:
+
+ - Rewrite the commit message of patch 2 to explain what the test
+   no longer verifies when the hostnames differ, as Junio asked.
+
+[1] https://lore.kernel.org/git/20261012015846.2649843-1-bellacaselli20@gmail.com/
+
+Isabella Caselli (3):
+  var: add GIT_HOSTNAME
+  t6500: get hostname from "git var"
+  config: learn the "hostname:" includeIf condition
+
+ Documentation/config.adoc  | 14 ++++++++++++
+ Documentation/git-var.adoc |  5 +++++
+ builtin/var.c              | 13 +++++++++++
+ config.c                   | 17 +++++++++++++++
+ t/t0007-git-var.sh         |  5 +++++
+ t/t1305-config-include.sh  | 44 ++++++++++++++++++++++++++++++++++++++
+ t/t6500-gc.sh              |  2 +-
+ 7 files changed, 99 insertions(+), 1 deletion(-)
+
+Range-diff against v1:
+1:  a34e1eb36f = 1:  7609601553 var: add GIT_HOSTNAME
+2:  c341ae75c0 ! 2:  cb1599c7ce t6500: get hostname from "git var"
+    @@ Commit message
+         It gets the hostname from the "hostname" command, falling back to
+         "unknown" if the command fails.
+     
+    -    "git gc" gets its hostname from the system and only checks whether the
+    -    pid is alive if the two hostnames match. Otherwise, it assumes the
+    -    lock belongs to a gc running on another machine. Since the test passes
+    -    in either case, a missing "hostname" command or a mismatch between
+    -    its output and the system hostname can cause the test to silently
+    -    exercise the wrong case.
+    +    "git gc" only checks whether the pid in "gc.pid" is alive if the
+    +    recorded hostname matches its own. If the hostnames differ, it assumes
+    +    the lock belongs to a gc running on another machine and skips the pid
+    +    check. Since the test passes in either case, it may pass without
+    +    checking whether "git gc" detects a running process on the same
+    +    machine.
+     
+         Use "git var GIT_HOSTNAME" to get the same hostname as "git gc".
+    -    Keep the "unknown" fallback, which is also used by "git gc" when it
+    -    cannot determine the hostname.
+    +    Keep the "unknown" fallback, which "git gc" also uses when it cannot
+    +    determine the hostname.
+     
+         Helped-by: Jeff King <peff@peff.net>
+         Signed-off-by: Isabella Caselli <bellacaselli20@gmail.com>
+3:  a1e4fc5ba3 = 3:  5a2bb2172a config: learn the "hostname:" includeIf condition
+
+base-commit: 6de20f6092dcf9bdb1c8efe03db4b70c82b423dd
+-- 
+2.43.0
+

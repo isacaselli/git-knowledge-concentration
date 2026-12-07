@@ -1,0 +1,888 @@
+domain,company,kind,source
+163.com,Net EASE,company,gitdm
+21viacloud.com,21viacloud,company,gitdm
+360.cn,Qihoo 360 Technology,company,gitdm
+3ds.com,Dassault Systèmes,company,gitdm
+4loops.com,Four Loops Solutions,company,gitdm
+5etech.eu,5e Technologies,company,gitdm
+6wind.com,6WIND,company,gitdm
+8d.com,8D Technologies,company,gitdm
+99cloud.net,99cloud,company,gitdm
+a10networks.com,A10 Networks,company,gitdm
+ac.th,Independent,company,gitdm
+accenture.com,Accenture,company,gitdm
+acelio.com,Acelio,company,gitdm
+acm.org,(Independent),free_provider,rich
+aconex.com,Aconex,company,gitdm
+actar.com.br,ACTAR Tech,company,gitdm
+adalogics.com,Ada Logics,company,rich
+adaptec.com,Adaptec,company,gitdm
+addi-data.com,ADDI-DATA GmbH,company,gitdm
+adoc.co.jp,ADOC International,company,gitdm
+afourtech.com,AFour Technologies,company,gitdm
+airmail.cc,(Independent),free_provider,rich
+aist.go.jp,National Institute of Advanced Industrial Science and Technology,company,gitdm
+akamai.com,Akamai Technologies,company,gitdm
+akanda.io,Akanda,company,gitdm
+alcatel-lucent.com,Alcatel-Lucent,company,gitdm
+alchemy.solutions,Alchemy Solutions Group,company,gitdm
+allegro.pl,Allegro,company,gitdm
+allegrogroup.com,Allegro,company,gitdm
+altiscale.com,Altiscale,company,gitdm
+alyseo.com,Alyseo,company,gitdm
+am.sony.com,Sony,company,gitdm
+amadeus.com,Amadeus,company,gitdm
+amazon.com,Amazon,company,rich
+amd.com,AMD,company,gitdm
+ammeon.com,Ammeon,company,gitdm
+ampliphae.com,Ampliphae,company,gitdm
+anagramm.de,Anagramm GmbH,company,gitdm
+analog.com,Analog Devices,company,gitdm
+anchor.com.au,Anchor,company,gitdm
+anchor.hosting,Anchor,company,gitdm
+anchor.net.au,Anchor,company,gitdm
+android.com,Google,company,gitdm
+anl.gov,Argonne National Laboratory,company,gitdm
+ansible.com,Ansible,company,gitdm
+ansolabs.com,Nebula,company,gitdm
+apache.org,Apache,company,gitdm
+apalia.net,Apalia,company,gitdm
+apcera.com,Apcera,company,gitdm
+apiture.com,Apiture,company,rich
+apple.com,Apple,company,gitdm
+apprenda.com,Apprenda,company,gitdm
+aptira.com,Aptira,company,gitdm
+arastra.com,Arastra Inc,company,gitdm
+archive.org,Internet Archive,academic,rich
+archlinux.org,Arch Linux,independent,rich
+areca.com.tw,Areca,company,gitdm
+aricent.com,Aricent,company,gitdm
+arista.com,Arista Networks,company,patch
+aristanetworks.com,Arista Networks,company,gitdm
+arm.com,ARM,company,gitdm
+artecdesign.ee,Artec Design,company,gitdm
+arubanetworks.com,Aruba Networks,company,gitdm
+arvoo.nl,ARVOO Engineering,company,gitdm
+askbot.com,Askbot,company,gitdm
+aspeedtech.com,ASPEED,company,patch
+atheros.com,Qualcomm,company,patch
+atmel.com,Atmel,company,gitdm
+atomia.com,Atomia,company,gitdm
+atomide.com,Atomide,company,gitdm
+att.com,AT&T,company,gitdm
+attinteractive.com,AT&T,company,gitdm
+av.it.pt,Instituto de Telecomunicacoes,company,gitdm
+avaya.com,Avaya,company,gitdm
+avinetworks.com,Avi Networks,company,gitdm
+avl.com,AVL,company,patch
+avtrex.com,Avtrex,company,gitdm
+awcloud.com,Awcloud,company,gitdm
+awinic.com,Awinic,company,patch
+axis.com,Axis Communications,company,gitdm
+axway.com,Axway,company,gitdm
+azingo.com,Azingo,company,gitdm
+b-com.com,B.COM,company,gitdm
+b1-systems.de,B1 Systems GmbH,company,gitdm
+bacoosta.com,Bacoosta IT Services,company,gitdm
+baidu.com,Baidu,company,patch
+balabit.com,BalaBit,company,gitdm
+balabit.hu,BalaBit,company,gitdm
+bankofamerica.com,Bank of America,company,rich
+baslerweb.com,Basler Vision Technologies,company,gitdm
+bay.ws,Bay,company,gitdm
+baylibre.com,BayLibre,consultancy,patch
+bbva.com,BBVA,company,gitdm
+bcx.co.za,BCX,company,gitdm
+bcx.com,BCX,company,gitdm
+bestbuy.com,Best Buy,company,gitdm
+bigswitch.com,Big Switch Networks,company,gitdm
+bit-isle.co.jp,Bit-isle,company,gitdm
+bitergia.com,Bitergia,company,gitdm
+bitnami.com,Bitnami,company,gitdm
+bitwagon.com,BitWagon Software,company,gitdm
+bivio.net,Bivio Networking,company,gitdm
+blizzard.com,Blizzard,company,gitdm
+bloomberg.net,Bloomberg,company,gitdm
+bluebox.net,Blue Box,company,gitdm
+bluegiga.com,Bluegiga,company,gitdm
+bluehost.com,Bluehost,company,gitdm
+bluewatersys.com,Bluewater Systems,company,gitdm
+boeing.com,Boeing,company,gitdm
+bootlin.com,Bootlin,consultancy,patch
+boundarydevices.com,Boundary Devices,company,gitdm
+bp.renesas.com,Renesas,company,patch
+brightcomputing.com,Bright Computing,company,gitdm
+brinkster.com,Brinkster,company,gitdm
+broadcom.com,Broadcom,company,gitdm
+brocade.com,Brocade,company,gitdm
+brontes3d.com,Brontes Technologies,company,gitdm
+bu.edu,Independent,company,gitdm
+bull.net,Bull SAS,company,gitdm
+busbud.com,Busbud,company,rich
+cable.comcast.com,Comcast,company,gitdm
+caicloud.io,Caicloud,company,gitdm
+calsoftinc.com,Calsoft,company,gitdm
+calxeda.com,Calxeda,company,gitdm
+cam.ac.uk,University of Cambridge,company,gitdm
+canonical.com,Canonical,company,gitdm
+capellamicro.com,Capella Microsystems,company,patch
+catalyst.net.nz,Catalyst IT,company,gitdm
+ccur.com,Concurrent Computer Corporation,company,gitdm
+cdi.cz,CDI.CZ,company,gitdm
+celestrius.com,Celestrius,company,gitdm
+celunite.com,Azingo,company,gitdm
+centraldesktop.com,Central Desktop,company,gitdm
+centtech.com,Centaur Technology,company,gitdm
+centurylink.com,CenturyLink,company,gitdm
+cern.ch,CERN,company,gitdm
+certusnet.com,CertusNet,company,gitdm
+charter.com,Charter,company,gitdm
+chelsio.com,Chelsio,company,gitdm
+chinac.com,Chinac,company,gitdm
+chinacloud.com.cn,China Cloud,company,gitdm
+chinamobile.com,China Mobile,company,gitdm
+chinanetcenter.com,ChinaNetCenter,company,gitdm
+chromium.org,Google,company,patch
+cienet.com.cn,CIeNET Technologies,company,gitdm
+cisco.com,Cisco,company,gitdm
+citi.umich.edu,Univ. of Michigan CITI,company,gitdm
+citrix.com,Citrix,company,gitdm
+cl.cam.ac.uk,University of Cambridge,academic,rich
+cloud.com,Citrix,company,gitdm
+cloudbasesolutions.com,Cloudbase Solutions,company,gitdm
+cloudbau.de,Cloudbau,company,gitdm
+clouddc.ru,CloudDC,company,gitdm
+cloudenablers.com,Cloudenablers,company,gitdm
+cloudfounders.com,CloudFounders,company,gitdm
+cloudfoundry.org,Cloud Foundry,company,gitdm
+cloudin.cn,Cloudin,company,gitdm
+cloudin.ren,Cloudin,company,gitdm
+cloudscaling.com,Cloudscaling,company,gitdm
+cloudtp.com,Cloud Technology Partners,company,gitdm
+cloudvps.com,CloudVPS,company,gitdm
+cloudwatt.com,Cloudwatt,company,gitdm
+clustcom.com,Cluster Computing,company,gitdm
+clusterfs.com,Sun,company,gitdm
+cmss.chinamobile.com,China Mobile,company,gitdm
+cn.fujitsu.com,Fujitsu,company,gitdm
+co.it.pt,Instituto de Telecomunicacoes,company,gitdm
+codeaurora.org,Qualcomm,company,patch
+codeconstruct.com.au,Code Construct,consultancy,patch
+codethink.co.uk,Codethink,company,gitdm
+cogentembedded.com,Cogent Embedded,consultancy,patch
+cognizant.com,Cognizant,company,gitdm
+cohodata.com,Coho Data,company,gitdm
+collab.net,CollabNet,company,gitdm
+collabora.com,Collabora,consultancy,patch
+colt.net,Colt,company,gitdm
+compulab.co.il,CompuLab,company,gitdm
+computergmbh.de,CC Computer Consultants,company,gitdm
+comx.dk,ComX Networks,company,gitdm
+conectiva.com.br,Mandriva,company,gitdm
+conostix.com,Conostix,company,rich
+coraid.com,Coraid,company,gitdm
+coreos.com,Red Hat,company,gitdm
+corp.mail.ru,Mail.Ru,company,gitdm
+corp.netease.com,Net EASE,company,gitdm
+corvisa.com,Corvisa,company,gitdm
+cosmosbay.com,Cosmosbay~Vectis,company,gitdm
+cozybit.com,cozybit,company,gitdm
+cpan.org,(Independent),free_provider,rich
+cq.jp.nec.com,NEC,company,gitdm
+cray.com,Cray,company,gitdm
+create-net.org,CREATE-NET,company,gitdm
+critc.cn,China Railway ITC,company,gitdm
+crs4.it,CRS4,company,gitdm
+cryptonector.com,(Independent),independent,rich
+cs2c.com.cn,cs2c,company,gitdm
+csail.mit.edu,MIT CSAIL,company,gitdm
+cse-semaphore.com,CSE Semaphore,company,gitdm
+csee.hnu.edu.cn,Independent,company,gitdm
+csr.com,CSR,company,gitdm
+cumulusnetworks.com,Cumulus Networks,company,patch
+cybera.ca,Cybera,company,gitdm
+cybercom.com,Cybercom,company,gitdm
+cybercom.fi,Cybercom,company,gitdm
+cyberguard.com,Secure Computing,company,gitdm
+cybernetics.com,Cybernetics,company,gitdm
+cybozu.co.jp,Cybozu,company,rich
+d-red.jp,Daikanyama RED,company,gitdm
+da.jp.nec.com,NEC,company,gitdm
+dailymotion.com,Dailymotion,company,gitdm
+dankohn.com,CNCF,company,gitdm
+daocloud.io,DaoCloud,company,gitdm
+data.slu.se,Uppsala University,company,gitdm
+datacentred.co.uk,DataCentred,company,gitdm
+datacentred.io,DataCentred,company,gitdm
+dave.eu,Dave S.r.l.,company,gitdm
+de.bosch.com,Bosch,company,gitdm
+de.ibm.com,IBM,company,patch
+debian.org,Debian,company,gitdm
+deis.com,Microsoft,company,gitdm
+dektech.com.au,DEK Technologies,company,gitdm
+dell.com,Dell,company,gitdm
+denali-systems.com,Denali Systems,company,gitdm
+denx.de,DENX Software Engineering,company,gitdm
+devicescape.com,Devicescape,company,gitdm
+digi.com,Digi International,company,gitdm
+digitalglobe.com,DigitalGlobe,company,rich
+digitalocean.com,DigitalOcean,company,rich
+digitalpacific.com.au,Digital Pacific,company,gitdm
+digiware.nl,Digiware,company,gitdm
+dmm.com,DMM.com Labo,company,gitdm
+docker.com,Docker,company,gitdm
+dotcloud.com,dotCloud,company,gitdm
+dreamhost.com,DreamHost,company,gitdm
+dtdream.com,Dt Dream,company,gitdm
+dti2.net,DTI2 - Desarrollo de la tecnologia de las comunicaciones,company,gitdm
+dtosolutions.com,DTO Solutions,company,rich
+dynatrace.com,Dynatrace LLC,company,gitdm
+earthlink.net,Earthlink,company,gitdm
+easystack.cn,EasyStack,company,gitdm
+eayun.com,Eayun,company,gitdm
+ebay.com,eBay,company,gitdm
+ebaysf.com,eBay,company,gitdm
+edesix.com,Edesix Ltd,company,gitdm
+einstruction.com,eInstruction,company,gitdm
+eisoo.com,EISOO,company,gitdm
+eke.fi,EKE-Electronics,company,gitdm
+elandigitalsystems.com,Elan Digital Systems,company,gitdm
+ellucian.com,Ellucian,company,gitdm
+elpa.it,ELPA,company,gitdm
+embeddedalley.com,Embedded Alley Solutions,company,gitdm
+embrane.com,Embrane,company,gitdm
+emc.com,Dell,company,gitdm
+emcraft.com,EmCraft Systems,company,gitdm
+empirix.com,Empirix,company,gitdm
+emulex.com,Emulex,company,gitdm
+endocode.com,Endocode,company,gitdm
+endrelia.com,Endrelia,company,gitdm
+endurancewindpower.com,Endurance Wind Power,company,gitdm
+enea.com,ENEA AB,company,gitdm
+engineyard.com,Microsoft,company,gitdm
+enovance.com,Red Hat,company,gitdm
+entpnt.com,Entry Point Networks,company,gitdm
+epam.com,EPAM Systems,company,gitdm
+ericsson.com,Ericsson,company,gitdm
+escient.com,Escient,company,gitdm
+esd-electronics.com,ESD Electronics,company,gitdm
+esd.eu,ESD Electronics,company,gitdm
+essensium.com,Essensium/Mind,consultancy,patch
+everything.me,EverythingMe,company,rich
+evoila.de,evoila,company,gitdm
+fastmail.fm,FastMail.FM,company,gitdm
+fathomdb.com,FathomDB,company,gitdm
+fb.com,Meta,company,patch
+fiberhome.com,Fiberhome,company,gitdm
+firma.seznam.cz,Seznam.cz,company,gitdm
+fit-tecnologia.org.br,FIT Instituto de Tecnologia,company,gitdm
+fixstars.com,Fixstars Technologies,company,gitdm
+florath.net,flonatel,company,gitdm
+fnal.gov,Fermilab,company,gitdm
+fortinet.com,Fortinet,company,gitdm
+foss.st.com,STMicroelectronics,company,patch
+fraunhofer.de,Fraunhofer,academic,patch
+free-electrons.com,Free Electrons,company,gitdm
+freescale.com,Freescale,company,gitdm
+fujitsu.com,Fujitsu,company,gitdm
+gaisler.com,Gaisler Research,company,gitdm
+gateworks.com,Gateworks,company,patch
+geanix.com,Geanix,consultancy,patch
+gefanuc.com,GE Fanuc,company,gitdm
+geomatys.fr,Geomatys,company,gitdm
+getchef.com,Chef,company,gitdm
+gigaspaces.com,GigaSpaces,company,gitdm
+globallogic.com,GlobalLogic,company,gitdm
+gluster.com,Red Hat,company,gitdm
+gmail.com,(Independent),free_provider,rich
+gmx.net,(Independent),free_provider,rich
+godaddy.com,GoDaddy,company,gitdm
+gohighsec.com,GohighSec,company,gitdm
+golang.org,Google,company,gitdm
+google.com,Google,company,gitdm
+googlemail.com,(Independent),free_provider,rich
+gopivotal.com,Pivotal,company,gitdm
+gplhost.com,GPLHost,company,gitdm
+grid.hust.edu.cn,"CDGCC, HUST",company,gitdm
+gridcentric.ca,Gridcentric,company,gitdm
+gridcentric.com,Gridcentric,company,gitdm
+griddynamics.com,Grid Dynamics,company,gitdm
+griddynamics.net,Grid Dynamics,company,gitdm
+grnet.gr,GRNET,company,gitdm
+gslab.com,Great Software Laboratory,company,gitdm
+guardian.co.uk,The Guardian,company,gitdm
+gvs.co.yu,GVS,company,gitdm
+hansenpartnership.com,Hansen Partnership,company,gitdm
+harmonicinc.com,Harmonic,company,gitdm
+harmonycloud.cn,HarmonyCloud,company,gitdm
+harris.com,Harris Corporation,company,gitdm
+hastexo.com,Hastexo,company,gitdm
+hauppauge.com,Hauppauge,company,gitdm
+hcl.com,HCL,company,gitdm
+hds.com,Hitachi,company,gitdm
+hermes-softlab.com,HERMES SoftLab,company,gitdm
+heroku.com,Heroku,company,gitdm
+hevs.ch,HES-SO Valais Wallis,company,gitdm
+hfbank.com.cn,HFBank,company,gitdm
+highpoint-tech.com,HighPoint Technologies,company,gitdm
+hihuron.com,Huron,company,gitdm
+hitachi.co.in,Hitachi,company,gitdm
+hitachi.co.jp,Hitachi,company,gitdm
+hitachi.com,Hitachi,company,gitdm
+hitachisoft.jp,Hitachi,company,gitdm
+hmc.edu,Harvey Mudd College,academic,rich
+hortonworks.com,Hortonworks,company,gitdm
+hotmail.com,(Independent),free_provider,rich
+hp.com,HP,company,gitdm
+hpe.com,HP,company,gitdm
+huawei.com,Huawei Technologies,company,gitdm
+hust.edu.cn,"CDGCC, HUST",company,gitdm
+hvsistemas.es,HV Sistemas,company,gitdm
+hyper.sh,HyperHQ,company,gitdm
+hystax.com,Hystax,company,gitdm
+ibm.com,IBM,company,gitdm
+ibp.de,ipb (uk) Ltd.,company,gitdm
+icloud.com,(Independent),free_provider,rich
+icplus.com.tw,IC Plus,company,gitdm
+ict.ac.cn,ICT,company,gitdm
+ifca.unican.es,CSIC,company,gitdm
+igbmc.fr,IGBMC,company,gitdm
+igel.co.jp,igel,company,gitdm
+iii.org.tw,Institute for Information Industry,company,gitdm
+iis.fraunhofer.de,Fraunhofer,academic,patch
+iit.it,Istituto Italiano di Tecnologia,academic,patch
+imaginea.com,Imaginea Technologies,company,gitdm
+imgtec.com,Imagination Technologies,company,patch
+inaugust.com,In August,company,gitdm
+indt.org,INdT,company,gitdm
+indt.org.br,INdT,company,gitdm
+inesa.com,inesa,company,gitdm
+infinite.com,Infinite,company,gitdm
+infoblox.com,Infoblox,company,gitdm
+infracloud.io,Infracloud,company,gitdm
+ingenious.com.au,Ingenious Software Pty Ltd,company,gitdm
+inktank.com,Inktank,company,gitdm
+inl.fr,INL,company,gitdm
+inmon.com,InMon,company,gitdm
+inria.fr,INRIA,company,gitdm
+inspur.com,Inspur,company,gitdm
+intel.com,Intel,company,patch
+intellitree.com,IntelliTree Solutions,company,gitdm
+interhost.no,InterhostAS,company,gitdm
+internap.com,Internap,company,gitdm
+internet2.edu,Internet2,academic,rich
+intra2net.com,Intra2net AG,company,gitdm
+intracom-telecom.com,Intracom Telecom,company,gitdm
+intralinks.com,Intralinks,company,gitdm
+invensense.com,InvenSense (TDK),company,patch
+inwinstack.com,inwinSTACK,company,gitdm
+iomart.com,iomart,company,gitdm
+iram.es,IRAM,company,gitdm
+iroquoisystems.com,IroquoiSystems,company,gitdm
+is.co.za,Internet Solutions,company,gitdm
+iscas.ac.cn,ISCAS,company,gitdm
+isi.edu,Information Sciences Institute,company,gitdm
+ispras.ru,ISP RAS,company,gitdm
+it.pt,Instituto de Telecomunicacoes,company,gitdm
+itkey.com,itkey,company,gitdm
+itri.org.tw,Industrial Technology Research Institute,company,gitdm
+itsyn.com,IT Synergy,company,gitdm
+iweb.co.uk,iWebSolutions,company,gitdm
+iweb.com,iWeb,company,gitdm
+izeltech.com,Izel Technologies,company,gitdm
+janrain.com,Janrain,company,rich
+jd.com,Jd.Com,company,gitdm
+jhuapl.edu,Independent,company,gitdm
+jmicron.com,jmicron.com,company,gitdm
+jp.fujitsu.com,Fujitsu,company,gitdm
+jpberlin.de,JP Berlin,company,gitdm
+juniper.com,Juniper Networks,company,gitdm
+juniper.net,Juniper Networks,company,gitdm
+katalix.com,Katalix Systems,company,gitdm
+kau.se,Karlstad Universitet,company,gitdm
+kddi.com,KDDI,company,gitdm
+kddilabs.jp,KDDI,company,gitdm
+kent.ac.uk,Independent,company,gitdm
+keyspan.com,InnoSys,company,gitdm
+kinvolk.io,Kinvolk,company,gitdm
+kionetworks.com,KIO Networks,company,gitdm
+koho.ca,KOHO,company,rich
+konsulko.com,Konsulko Group,consultancy,patch
+kontron.com,Kontron,company,gitdm
+kt.com,KT,company,gitdm
+kth.se,Kungliga Tekniska högskolan,company,gitdm
+kylin-cloud.com,Kylin Cloud,company,gitdm
+labundy.com,(Independent),independent,patch
+lahondaresearch.org,La Honda Research,company,gitdm
+laptop.org,OLPC,company,gitdm
+laurelnetworks.com,ECI Telecom,company,gitdm
+lavabit.com,Lavabit,company,gitdm
+le.com,Letv Cloud Computing,company,gitdm
+lenovo.com,Lenovo,company,gitdm
+letv.com,Letv Cloud Computing,company,gitdm
+lgcns.com,LG CNS,company,gitdm
+limilo.com,Limilo,company,gitdm
+linagora.com,Linagora,company,gitdm
+linaro.org,Linaro,company,gitdm
+linutronix.de,linutronix,company,gitdm
+linux-foundation.org,Linux Foundation,company,gitdm
+linux.alibaba.com,Alibaba,company,patch
+linux.ibm.com,IBM,company,patch
+linux.intel.com,Intel,company,patch
+linux.vnet.ibm.com,IBM,company,gitdm
+linuxacademy.com,Linux Academy,company,gitdm
+linuxant.com,Linuxant,company,gitdm
+linuxfoundation.org,The Linux Foundation,company,gitdm
+linx.net,London Internet Exchange,company,gitdm
+lippert-at.de,LiPPERT Embedded Computers GmbH,company,gitdm
+lippertembedded.de,LiPPERT Embedded Computers GmbH,company,gitdm
+liquidaty.com,Liquidaty,company,rich
+lithium.com,Lithium Technologies,company,gitdm
+llnl.gov,Lawrence Livermore National Laboratory,company,gitdm
+lnxi.com,Linux Networx,company,gitdm
+locationlabs.com,Location Labs,company,rich
+locaweb.com.br,Locaweb,company,gitdm
+logitech.com,Logitech,company,gitdm
+lsd.ufcg.edu.br,Universidade Federal de Campina Grande,company,gitdm
+lsi.com,LSI Logic,company,gitdm
+lsil.com,LSI Logic,company,gitdm
+lwn.net,LWN.net,company,gitdm
+lx.it.pt,Instituto de Telecomunicacoes,company,gitdm
+m3s.it,M3S,company,gitdm
+macqel.be,Macq Electronique,company,gitdm
+macqel.com,Macq Electronique,company,gitdm
+maginatics.com,Maginatics,company,gitdm
+mailtrust.com,Rackspace,company,gitdm
+managedit.ie,Managed IT,company,gitdm
+mandriva.com,Mandriva,company,gitdm
+mandriva.com.br,Mandriva,company,gitdm
+maplelabs.com,Maplelabs,company,gitdm
+mapr.com,MapR,company,gitdm
+maprtech.com,MapR,company,gitdm
+marvell.com,Marvell,company,gitdm
+me.com,(Independent),free_provider,rich
+melexis.com,Melexis,company,patch
+mellanox.co.il,Mellanox,company,gitdm
+mellanox.com,Mellanox,company,gitdm
+melware.de,Cytronics & Melware,company,gitdm
+memset.com,Memset,company,gitdm
+mesosphere.io,Mesosphere,company,gitdm
+metacloud.com,Metacloud,company,gitdm
+metafoo.de,Analog Devices,company,patch
+metaswitch.com,Metaswitch,company,gitdm
+metsi.co.uk,Metsi Technologies,company,gitdm
+mev.co.uk,MEV Limited,company,gitdm
+microchip.com,Microchip Technology,company,patch
+microgate.com,MicroGate Systems,company,gitdm
+microsoft.com,Microsoft,company,gitdm
+midokura.com,Midokura,company,gitdm
+midokura.jp,Midokura,company,gitdm
+mips.com,MIPS,company,gitdm
+miraclelinux.com,Miracle Linux,company,gitdm
+mirantis.com,Mirantis,company,gitdm
+mirantis.ru,Mirantis,company,gitdm
+mit.edu,MIT,company,gitdm
+mm-sol.com,MM Solutions,company,patch
+mn-solutions.de,M&N Solutions,company,gitdm
+mojatatu.com,Mojatatu Networks,company,patch
+momentumsi.com,MomentumSI,company,gitdm
+moreton.com.au,Secure Computing,company,gitdm
+motorola.com,Motorola,company,gitdm
+movial.fi,Movial,company,gitdm
+mpc-data.co.uk,MPC Data,company,gitdm
+msi.com.tw,Micro-Star International,company,gitdm
+mumble.net,(Independent),independent,rich
+mvista.com,MontaVista,company,gitdm
+mynet.at,myNET,company,gitdm
+myri.com,Myricom,company,gitdm
+mythalesgroup.com,Thales,company,gitdm
+nabijaczleweli.xyz,(Independent),independent,rich
+namesys.com,NameSys,company,gitdm
+nasa.gov,NASA,company,gitdm
+navercorp.com,NAVER,company,gitdm
+navy.mil,US Navy,company,gitdm
+nebula.com,Nebula,company,gitdm
+nec.co.jp,NEC,company,gitdm
+nec.com,NEC,company,gitdm
+necam.com,NEC,company,gitdm
+neclab.eu,NEC,company,gitdm
+nectechnologies.in,NEC,company,gitdm
+netapp.com,NetApp,company,gitdm
+netease.com,NetEase,company,gitdm
+neteffect.com,NetEffect,company,gitdm
+neterion.com,Neterion,company,gitdm
+netmarble.com,Netmarble,company,gitdm
+netone.co.jp,NetOne Systems,company,gitdm
+netronome.com,Netronome,company,gitdm
+netsoc.tcd.ie,Trinity College Dublin,academic,rich
+netxen.com,NetXen,company,gitdm
+nexenta.com,Nexenta,company,gitdm
+nextgrail.com,NextGrail,company,gitdm
+niasdigital.com,Nias Digital,company,gitdm
+nicira.com,VMware,company,gitdm
+niif.hu,NIIF Institute,company,gitdm
+nimbisservices.com,Nimbis Services,company,gitdm
+nimbleengineering.io,Nimble Engineering AS,company,gitdm
+nimblestorage.com,Nimble Storage,company,gitdm
+nimbula.com,Nimbula,company,gitdm
+nine.ch,Nine Internet Solutions AG,company,gitdm
+nitrous.io,Nitrous,company,gitdm
+noironetworks.com,Cisco,company,gitdm
+nokia.com,Nokia,company,gitdm
+nomadgs.com,Nomad Global Solutions,company,gitdm
+nortel.com,Nortel,company,gitdm
+novell.com,Novell,company,gitdm
+nrl.navy.mil,U.S. Naval Research Laboratory,company,gitdm
+ntt.co.jp,NTT,company,gitdm
+ntt.com,NTT,company,gitdm
+nttdata.co.jp,NTT,company,gitdm
+nttdata.com,NTT,company,gitdm
+nttmcl.com,NTT,company,gitdm
+ntts.co.jp,NTT,company,gitdm
+nuagenetworks.net,Nuage Networks,company,gitdm
+numergy.com,Numergy,company,gitdm
+numergy.fr,Numergy,company,gitdm
+nuovasystems.com,Nuova Systems,company,gitdm
+nust.edu.pk,NUST,company,gitdm
+nvidia.com,NVidia,company,gitdm
+nvtl.com,Novatel Wireless,company,gitdm
+nxp.com,NXP,company,gitdm
+objectif-libre.com,Objectif Libre,company,gitdm
+obsidianresearch.com,Obsidian Research,company,gitdm
+oce.com,Océ Technologies,company,gitdm
+ocf.co.uk,OCF plc,company,gitdm
+octant-fr.com,Octant Informatique,company,gitdm
+oneconvergence.com,One Convergence,company,gitdm
+onelan.co.uk,ONELAN,company,gitdm
+onstor.com,Onstor,company,gitdm
+open-mesh.com,Open Mesh,company,patch
+openbsd.org,OpenBSD,independent,rich
+openedhand.com,OpenedHand,company,gitdm
+opengridcomputing.com,Open Grid Computing,company,gitdm
+openmoko.org,OpenMoko,company,gitdm
+openvz.org,Parallels,company,gitdm
+opscode.com,Chef,company,gitdm
+optiflows.com,Optiflows,company,gitdm
+oracle.com,Oracle,company,gitdm
+orange.com,Orange,company,gitdm
+ornl.gov,Oak Ridge National Laboratory,company,gitdm
+osdl.org,Linux Foundation,company,gitdm
+osones.com,Osones,company,gitdm
+osones.fr,Osones,company,gitdm
+osones.io,Osones,company,gitdm
+oss.qualcomm.com,Qualcomm,company,patch
+outlook.com,(Independent),free_provider,rich
+ovh.com,OVH,company,gitdm
+ozlabs.org,IBM,company,gitdm
+panasas.com,Panasas,company,gitdm
+panasonic.com,Panasonic,company,gitdm
+papercut.bz,PaperCut Software,company,gitdm
+papercut.com,PaperCut Software,company,gitdm
+parallels.com,Parallels,company,gitdm
+parelastic.com,Tesora,company,gitdm
+parrot.com,Parrot,company,patch
+pasemi.com,PA Semi Corporation,company,gitdm
+pcs.de,PCS Systemtechnik,company,gitdm
+pdx.edu,Independent,company,gitdm
+pengutronix.de,Pengutronix,consultancy,patch
+percona.com,Percona,company,gitdm
+persistent.co.in,Persistent Systems,company,gitdm
+pheonix.com,Phoeonix,company,gitdm
+philosys.de,Philosys Software,company,gitdm
+pikatech.com,PIKA Technologies,company,gitdm
+pikron.com,PiKRON s.r.o,company,gitdm
+pistoncloud.com,Piston Cloud,company,gitdm
+pivotal.io,Pivotal,company,gitdm
+pivotallabs.com,Pivotal,company,gitdm
+platform9.com,Platform9,company,gitdm
+platform9.net,Platform9,company,gitdm
+playhaven.com,PlayHaven,company,gitdm
+plcloud.com,PLCloud,company,gitdm
+plumgrid.com,PLUMgrid,company,gitdm
+pluribusnetworks.com,Pluribus Networks,company,gitdm
+pmc-sierra.com,PMC-Sierra,company,gitdm
+pmeerw.net,(Independent),independent,patch
+polex.com.cn,PoleX,company,gitdm
+powertech.no,PowerTech Information Systems AS,company,gitdm
+ppc970.osdl.org,Linux Foundation,company,patch
+practi.net,(Independent),independent,rich
+practicefusion.com,Practice Fusion,company,rich
+pressly.com,Pressly,company,gitdm
+prevas.dk,Prevas,consultancy,patch
+profusion.mobi,ProFUSION,company,gitdm
+projectcalico.org,Project Calico,company,gitdm
+promise.com,Promise Technology,company,gitdm
+promwad.com,Promwad,company,gitdm
+protei.ru,Protei ltd,company,gitdm
+protonmail.com,(Independent),free_provider,rich
+pubyun.com,Pubyun,company,gitdm
+puppetlabs.com,Puppet Labs,company,gitdm
+purestorage.com,Pure Storage,company,gitdm
+qca.qualcomm.com,Qualcomm,company,patch
+qiyi.com,QIYI,company,gitdm
+qlogic.com,QLogic,company,gitdm
+qrclab.com,Quanta Research Cambridge,company,gitdm
+quicinc.com,Qualcomm,company,patch
+qumranet.com,Qumranet,company,gitdm
+quobyte.com,Quobyte,company,gitdm
+rackspace.co.uk,Rackspace,company,gitdm
+rackspace.com,Rackspace,company,gitdm
+rackwareinc.com,Rackware,company,gitdm
+radisys.com,Radisys,company,gitdm
+radware.com,Radware,company,gitdm
+rakops.com,Rakuten,company,gitdm
+rakuten.com,Rakuten,company,gitdm
+rancher.com,Rancher,company,gitdm
+ravellosystems.com,Ravello Systems,company,gitdm
+rdc.com.tw,RDC Semiconductor,company,gitdm
+realtek.com.tw,Realtek,company,gitdm
+redhat.com,Red Hat,company,gitdm
+redpill-linpro.com,Redpill Linpro,company,gitdm
+reduxio.com,Reduxio,company,gitdm
+reliablesolutions.de,reliablesolutions,company,gitdm
+renesas.com,Renesas Technology,company,gitdm
+research.att.com,AT&T,company,gitdm
+richtek.com,Richtek,company,patch
+rightscale.com,Rightscale,company,gitdm
+ril.com,Reliance,company,gitdm
+riseup.net,(Independent),free_provider,rich
+rizu.mu,Rizumu,company,gitdm
+road.de,ROAD,company,gitdm
+rock-chips.com,Rockchip,company,patch
+rockwell.com,Rockwell,company,gitdm
+rockwellcollins.com,Rockwell Collins,company,patch
+rojant.com,Rajant,company,gitdm
+rowland.harvard.edu,"Rowland Institute, Harvard",company,gitdm
+rtr.ca,Real-Time Remedies,company,gitdm
+rwth-aachen.de,RWTH Aachen,academic,patch
+sagem.com,Sagem Defense Sécurité,company,gitdm
+salesforce.com,SalesForce,company,gitdm
+samsung.com,Samsung,company,gitdm
+sandisk.com,SanDisk,company,gitdm
+sanpeople.com,SANPeople,company,gitdm
+sap.com,SAP,company,gitdm
+savantav.com,Savant Systems,company,gitdm
+sberbank.ru,Sberbank,company,gitdm
+scality.com,Scality,company,gitdm
+sdf.org,(Independent),free_provider,rich
+sdsc.edu,San Diego Supercomputer Center,company,gitdm
+seagate.com,Seagate,company,gitdm
+secretlab.ca,Secretlab,company,gitdm
+secunet.com,secunet,company,patch
+securecomputing.com,Secure Computing,company,gitdm
+semihalf.com,Semihalf Embedded Systems,company,gitdm
+servionica.ru,Servionica,company,gitdm
+servosity.com,Servosity,company,gitdm
+sf-tec.de,Science Fiction Technologies,company,gitdm
+sgcc.com.cn,SG.Cloud,company,gitdm
+sgi.com,SGI,company,gitdm
+sgitg.sgcc.com.cn,Beijing GuoDianTong Network Technology,company,gitdm
+siaras.com,Siaras,company,gitdm
+sicortex.com,Sicortex,company,gitdm
+siemens.com,Siemens,company,gitdm
+sierrawireless.com,Sierra Wireless,company,gitdm
+sigma-chemnitz.de,SIGMA Chemnitz,company,gitdm
+simplivity.com,SimpliVity,company,gitdm
+sina.com,Sina,company,gitdm
+siu.edu,Independent,company,gitdm
+sktelecom.com,SK telecom,company,gitdm
+slicehost.com,Rackspace,company,gitdm
+snabb.co,Snabb,company,gitdm
+snapgear.com,Snapgear,company,gitdm
+softing.com,Softing,company,patch
+softlayer.com,SoftLayer,company,gitdm
+software.dell.com,Dell,company,gitdm
+softwarefreedom.org,Software Freedom Law Center,company,gitdm
+solarflare.com,Solarflare Communications,company,gitdm
+solidboot.com,Solid Boot Ltd.,company,gitdm
+solidfire.com,SolidFire,company,gitdm
+solinea.com,Solinea,company,gitdm
+sonian.net,Sonian,company,gitdm
+sony.co.jp,Sony,company,gitdm
+sony.com,Sony,company,gitdm
+sonycom.com,Sony,company,gitdm
+sonymobile.com,Sony Mobile Communications,company,gitdm
+southpole.se,South Pole AB,company,gitdm
+spidernet.net,SpiderNet Services,company,gitdm
+spilgames.com,Spil Games,company,gitdm
+spotify.com,Spotify,company,rich
+spreadtrum.com,UNISOC (Spreadtrum),company,patch
+st.com,STMicroelectronics,company,patch
+stackhpc.com,StackHPC,company,gitdm
+stackinsider.com,Stackinsider,company,gitdm
+stackmasters.eu,Stackmasters,company,gitdm
+stackops.com,StackOps,company,gitdm
+stackstorm.com,StackStorm,company,gitdm
+starentnetworks.com,Starent Networks,company,gitdm
+statefarm.com,State Farm Insurance,company,gitdm
+steeleye.com,SteelEye,company,gitdm
+stlinux.com,ST Microelectronics,company,gitdm
+stratoscale.com,Stratoscale,company,gitdm
+stsci.edu,Space Telescope Science Institute,company,gitdm
+sun.com,Sun,company,gitdm
+suse.com,Novell,company,gitdm
+suse.cz,Novell,company,gitdm
+suse.de,Novell,company,gitdm
+sw.ru,Parallels,company,gitdm
+swiftstack.com,SwiftStack,company,gitdm
+swisscom.com,Swisscom,company,gitdm
+switch.ch,Switch,company,gitdm
+swrve.com,Swrve,company,rich
+swsoft.com,Parallels,company,gitdm
+symantec.com,Symantec,company,gitdm
+t2cloud.net,t2cloud,company,gitdm
+tail-f.com,Tail-f,company,gitdm
+taobao.com,Taobao,company,gitdm
+tapsys.com,Tapestry Systems,company,gitdm
+taskit.de,taskit,company,gitdm
+tcpcloud.eu,tcp cloud,company,gitdm
+tcs.com,Tata,company,gitdm
+tdk.com,TDK (InvenSense),company,patch
+tegile.com,Tegile Systems,company,gitdm
+telargo.com,Telargo,company,gitdm
+teleca.com,Teleca,company,gitdm
+telefonica.com,Telefonica I+D,company,gitdm
+telekom.de,Deutsche Telekom,company,gitdm
+tencent.com,Tencent,company,gitdm
+tensilica.com,Tensilica,company,gitdm
+teradata.com,Teradata,company,gitdm
+terascala.com,Terascala,company,gitdm
+tesora.com,Tesora,company,gitdm
+thalesgroup.com,Thales,company,gitdm
+theguardian.com,The Guardian,company,gitdm
+thinktube.com,Thinktube,company,gitdm
+thot-soft.com,Thot-Soft 2002,company,gitdm
+thoughtworks.com,ThoughtWorks,company,gitdm
+ti.com,Texas Instruments,company,gitdm
+tieto.com,Tieto,company,gitdm
+tigera.io,Tigera,company,gitdm
+til-technologies.fr,TIL Technologies,company,gitdm
+timewarnercable.com,Time Warner Cable,company,gitdm
+tintri.com,Tintri,company,gitdm
+tls.msk.ru,Telecom-Service,company,gitdm
+topic.nl,Topic Embedded,consultancy,patch
+toptica.com,TOPTICA Photonics,company,gitdm
+toradex.com,Toradex,company,patch
+toronto.edu,Independent,company,gitdm
+toshiba.co.jp,Toshiba,company,gitdm
+total-knowledge.com,Total Knowledge,company,gitdm
+towertech.it,Tower Technologies,company,gitdm
+tpi.com,TriplePoint,company,gitdm
+transitive.com,Transitive,company,gitdm
+transmode.se,Transmode Systems,company,gitdm
+transtex-llc.com,Transtex,company,rich
+tresys.com,Tresys,company,gitdm
+trinnov.com,Trinnov Audio,company,gitdm
+tripeaks.co.jp,Tripeaks,company,gitdm
+trustedcs.com,Trusted Computer Solutions,company,gitdm
+tsh-world.co.jp,TOKYO SYSTEM HOUSE,company,gitdm
+tubitak.gov.tr,TUBITAK,company,gitdm
+tundra.com,Tundra Semiconductor,company,gitdm
+tungstengraphics.com,Tungsten Graphics,company,gitdm
+tunnelvisionlabs.com,Tunnel Vision Laboratories,company,gitdm
+twcable.com,Charter,company,gitdm
+twosigma.com,Two Sigma,company,rich
+tycho.nsa.gov,US National Security Agency,company,gitdm
+typeform.com,Typeform,company,rich
+ubisoft.com,Ubisoft,company,gitdm
+ubuntu.com,Canonical,company,gitdm
+ucr.edu,Independent,company,gitdm
+ufscar.br,Universidade Federal de São Carlos,company,gitdm
+uhulinux.hu,UHU-Linux,company,gitdm
+uipath.com,UiPath,company,rich
+ukcloud.com,UKCloud,company,gitdm
+ultimum.io,Ultimum Technologies,company,gitdm
+ultimumtechnologies.com,Ultimum Technologies,company,gitdm
+umcloud.com,UMCloud,company,gitdm
+umd.edu,Independent,company,gitdm
+umich.edu,University of Michigan,academic,rich
+umn.edu,Independent,company,gitdm
+uni-wuerzburg.de,Independent,company,gitdm
+unicontrol.de,Unicontrol Systemtechnik,company,gitdm
+unimelb.edu.au,Independent,company,gitdm
+unionpay.com,China UnionPay,company,gitdm
+unisoc.com,UNISOC,company,patch
+unisys.com,Unisys,company,gitdm
+unitedstack.com,UnitedStack,company,gitdm
+upv.es,UPV,company,gitdm
+uq.edu.au,University of Queensland,company,gitdm
+us.ibm.com,IBM,company,gitdm
+users.noreply.github.com,(Independent),free_provider,rich
+users.sf.net,(Independent),free_provider,rich
+users.sourceforge.net,(Independent),free_provider,rich
+usp.br,University of São Paulo,academic,patch
+ustack.com,UnitedStack,company,gitdm
+vaisala.com,Vaisala,company,patch
+valinux.co.jp,VA Linux Systems Japan,company,gitdm
+varmour.com,vArmour,company,gitdm
+vbridges.com,VirtualBridges,company,gitdm
+vccloud.vn,VCCloud,company,gitdm
+vce.com,VCE,company,gitdm
+verilume.com,Verilume,company,gitdm
+verismonetworks.com,Verismo,company,gitdm
+veritas.com,Veritas,company,gitdm
+vernier.com,Vernier Software and Technology,company,gitdm
+versa-networks.com,Versa Networks,company,gitdm
+vertex.co.in,NTT,company,gitdm
+vexxhost.com,VexxHost,company,gitdm
+via.com.tw,Via,company,gitdm
+virtualtech.jp,VirtualTech,company,gitdm
+virtuozzo.com,Virtuozzo,company,gitdm
+vivecode.com,Vivecode,company,gitdm
+vmturbo.com,VMTurbo,company,gitdm
+vmware.com,VMWare,company,gitdm
+volkswagen.de,Volkswagen,company,gitdm
+voltaire.com,Voltaire,company,gitdm
+vpop.net,vpop.net,company,gitdm
+vt.edu,Virginia Tech,company,gitdm
+vyatta.com,Vyatta,company,gitdm
+wabtec.com,Wabtec Railway Electronics,company,gitdm
+wacom.com,Wacom,company,gitdm
+walmart.com,Walmart,company,gitdm
+walmartlabs.com,Walmart,company,gitdm
+wanclouds.net,Wanclouds,company,gitdm
+wdc.com,Western Digital,company,gitdm
+weave.works,Weaveworks,company,gitdm
+wikimedia.org,Wikimedia Foundation,company,gitdm
+winbond.com,Winbond Electronics,company,gitdm
+winbond.com.tw,Winbond Electronics,company,gitdm
+wincor-nixdorf.com,Wincor Nixdorf,company,gitdm
+windriver.com,Wind River,company,gitdm
+winhong.com,winhong,company,gitdm
+wipro.com,Wipro,company,gitdm
+wise2c.com,Wise2c,company,gitdm
+wizery.com,Wizery,consultancy,patch
+wolfsonmicro.com,Wolfson Microelectronics,company,gitdm
+wolfvision.net,WolfVision,company,patch
+workday.com,Workday,company,gitdm
+x-io.com,X-IO Technologies,company,gitdm
+x-ion.de,X-ion,company,gitdm
+xensource.com,XenSource,company,gitdm
+xerox.com,Xerox,company,gitdm
+xes-inc.com,Extreme Engineering Solutions,company,gitdm
+xiangcloud.com.cn,XiangCloud,company,gitdm
+xilinx.com,Xilinx,company,gitdm
+xiostorage.com,X-IO Technologies,company,gitdm
+xiv.co.il,XIV Information Systems,company,gitdm
+xivstorage.com,XIV Information Systems,company,gitdm
+xlab.si,Xlab,company,gitdm
+xsky.com,XSky,company,gitdm
+xsky.io,XSky,company,gitdm
+yadro.com,YADRO,company,patch
+yahoo-corp.jp,Yahoo! Japan,company,gitdm
+yahoo-inc.com,Yahoo,company,gitdm
+yahoo.com,(Independent),free_provider,rich
+yahoo.com.au,(Independent),free_provider,rich
+yahoo.com.tw,(Independent),free_provider,rich
+yandex-team.ru,Yandex,company,gitdm
+ysance.com,Ysance,company,gitdm
+zadarastorage.com,Zadara Storage,company,gitdm
+zalora.com,Zalora,company,rich
+zelin.io,Zelin,company,gitdm
+zendesk.com,Zendesk,company,rich
+zetta.io,Zetta.IO Technology AS,company,gitdm
+zhaw.ch,Independent,company,gitdm
+zinux.com,Zinux,company,gitdm
+zju.edu.cn,Independent,company,gitdm
+zmanda.com,Zmanda,company,gitdm
+zte.com.cn,ZTE,company,gitdm
