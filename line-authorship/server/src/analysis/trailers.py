@@ -1,7 +1,7 @@
 """
 The third population of Git: who reviews, acks, helps and mentors (commit trailers).
 
-tcc_git_03_integration.py separates who writes (author) from who applies (committer). Neither field
+integration.py separates who writes (author) from who applies (committer). Neither field
 records who reviewed or mentored a patch. Git's workflow records that in trailer lines
 at the end of the commit message ("Reviewed-by: Name <email>"). This script measures that
 population with the same tools used for the other two axes.
@@ -11,16 +11,16 @@ Identities: trailer values are passed through the repository's .mailmap
 committers. Even after it, the same person appears with several addresses (447
 reviewed/acked/helped/mentored contacts include 4 for Taylor Blau, 2 for Jeff King),
 so a person here is the mailmapped NAME, lowercased, for trailers, authors and
-committers alike, the same rule as tcc_git_03_integration.py. Values without an e-mail
+committers alike, the same rule as integration.py. Values without an e-mail
 address are counted apart.
 
 Trailers are parsed by git itself (%(trailers:only,unfold)), over non-merge commits.
 
 Dates: trailers and mentoring describe the written patch, so they use the author date,
-in UTC, as tcc_git_03_integration.py does for authorship.
+in UTC, as integration.py does for authorship.
 
 Runs locally against a clone of git/git at 18e66859:
-GIT_REPO=<path to the clone> python3 tcc_git_04_trailers.py
+GIT_REPO=<path to the clone> python3 trailers.py
 """
 import os
 import re

@@ -6,7 +6,7 @@ are needed to cover 50% of the lines). It does not tell apart a project where 23
 authors hold ~2% each from one where 1 author holds 40% and 22 others hold 0.5%.
 Both give PF=23. This script describes the whole curve.
 
-Runs in the container of the replication package: docker exec poc-server-1 python /src/analysis/tcc_git_01_inequality.py
+Runs in the container of the replication package: docker exec poc-server-1 python /src/analysis/inequality.py
 """
 import ast
 import numpy as np

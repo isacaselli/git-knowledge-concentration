@@ -11,7 +11,7 @@ The blame measures one axis of concentration (who writes) and cannot measure the
 the blame data.
 
 Identities: a person is the mailmapped NAME (%aN / %cN), lowercased, the same rule as
-tcc_git_04_trailers.py. Even after .mailmap, some people commit with several addresses
+trailers.py. Even after .mailmap, some people commit with several addresses
 (Junio C Hamano and Jiang Xin with 2 committer addresses, Daniel Santos with 3), so the
 name+address pair would split one person in two.
 
@@ -21,7 +21,7 @@ compares the author dates of a person's own commits with the committer date of t
 first commit that person applied.
 
 Runs locally against a clone of git/git at 18e66859:
-GIT_REPO=<path to the clone> python3 tcc_git_03_integration.py
+GIT_REPO=<path to the clone> python3 integration.py
 """
 import os
 import subprocess
@@ -144,7 +144,7 @@ for label, counter in [("authorship, commits with merges", authors),
                        ("integration, committers", committers)]:
     h = hhi(counter)
     print(f"{label:36s} {pony(counter):>4} {h:8.4f} {1 / h:8.2f}")
-print("(authorship by blame lines: tcc_git_01_inequality.py)")
+print("(authorship by blame lines: inequality.py)")
 
 print("\n" + "=" * 74)
 print("5. TWO SEPARATE ROLES: WRITTEN BY ONE PERSON, APPLIED BY ANOTHER")

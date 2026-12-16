@@ -7,7 +7,7 @@ Tools and why:
     methodologically consistent with the study being replicated.
   - Spearman: rank correlation, robust to skew and outliers.
 
-Runs in the container of the replication package: docker exec poc-server-1 python /src/analysis/tcc_git_02_comparison.py
+Runs in the container of the replication package: docker exec poc-server-1 python /src/analysis/comparison.py
 """
 import numpy as np
 import pandas as pd
