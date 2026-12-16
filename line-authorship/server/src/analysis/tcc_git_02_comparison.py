@@ -1,6 +1,5 @@
 """
-TCC — In-depth analysis of Git | Block 2
-How Git compares with the other 80 FLOSS projects.
+How Git compares with the other 80 FLOSS projects of Pilone et al. (2026).
 
 Tools and why:
   - Empirical percentile: where Git falls in the distribution of the 81 projects.
@@ -8,7 +7,7 @@ Tools and why:
     methodologically consistent with the study being replicated.
   - Spearman: rank correlation, robust to skew and outliers.
 
-Runs in the cr_rep_pack container: docker exec poc-server-1 python /src/analysis/tcc_git_02_comparison.py
+Runs in the container of the replication package: docker exec poc-server-1 python /src/analysis/tcc_git_02_comparison.py
 """
 import numpy as np
 import pandas as pd

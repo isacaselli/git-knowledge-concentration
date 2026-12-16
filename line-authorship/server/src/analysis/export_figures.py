@@ -1,8 +1,8 @@
 """
 Save the figures of the executed git_data_exploration.ipynb as PNG files in figures/.
 
-The notebook draws its figures inline; this copies them out without re-running it.
-File names follow the notebook section of each figure.
+The notebook draws its figures inline; this copies them out without re-running it. Each
+file is named after the monograph figure it is, from the notebook section that draws it.
 
 Usage (from server/src/analysis/):
     python3 export_figures.py
@@ -13,11 +13,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 NAMES = {
-    2: "s02_pony_factor_distribution.png",
-    3: "s03_git_among_81_projects.png",
-    4: "s04_repository_composition.png",
-    7: "s07_lorenz_curve.png",
-    9: "s09_dominant_committer_by_year.png",
+    3: "figure-3-1.png",
+    4: "figure-3-4.png",
+    7: "figure-3-3.png",
+    9: "figure-3-5.png",
 }
 
 nb = json.loads((HERE / "git_data_exploration.ipynb").read_text())

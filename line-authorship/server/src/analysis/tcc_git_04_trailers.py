@@ -1,11 +1,9 @@
 """
-TCC — In-depth analysis of Git | Block 4
-The third population: who reviews, acks, helps and mentors (commit trailers).
+The third population of Git: who reviews, acks, helps and mentors (commit trailers).
 
-Methodological motivation:
-Block 3 separates who writes (author) from who applies (committer). Neither field
+tcc_git_03_integration.py separates who writes (author) from who applies (committer). Neither field
 records who reviewed or mentored a patch. Git's workflow records that in trailer lines
-at the end of the commit message ("Reviewed-by: Name <email>"). This block measures that
+at the end of the commit message ("Reviewed-by: Name <email>"). This script measures that
 population with the same tools used for the other two axes.
 
 Identities: trailer values are passed through the repository's .mailmap
@@ -20,8 +18,6 @@ Trailers are parsed by git itself (%(trailers:only,unfold)), over non-merge comm
 
 Dates: trailers and mentoring describe the written patch, so they use the author date,
 in UTC, as tcc_git_03_integration.py does for authorship.
-
-This is NOT part of cr_rep_pack; it is an extension.
 
 Runs locally against a clone of git/git at 18e66859:
 GIT_REPO=<path to the clone> python3 tcc_git_04_trailers.py

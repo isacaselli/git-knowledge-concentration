@@ -1,1 +1,1 @@
-fonte: EllianCarlos/cbsoft-vem2026-corporate-truck-factor, pipeline/data/affiliation.csv
+https://github.com/EllianCarlos/cbsoft-vem2026-corporate-truck-factor/blob/6b9e964f38bdafd95c71ccf2a1957a8bf24aaa2a/pipeline/data/affiliation.csv

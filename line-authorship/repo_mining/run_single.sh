@@ -3,8 +3,8 @@
 # Mining wrapper for a single project that keeps the clone.
 #
 # Differences from do_it_all.sh:
-#   - does not delete the cloned repository at the end (needed by the other
-#     phases of the TCC: historical survey and contribution submission)
+#   - does not delete the cloned repository at the end (export_commits.py,
+#     export_missing_files.py and the integration and trailer analyses read it)
 #   - reuses an existing clone instead of cloning again
 #   - actually cleans /tmp/contribs_results/<proj> before running
 #     (do_it_all.sh:19 uses $project_name, a variable that does not exist in

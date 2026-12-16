@@ -1,17 +1,14 @@
 """
-TCC — In-depth analysis of Git | Block 3
-Concentration of AUTHORSHIP vs. concentration of INTEGRATION.
+Concentration of authorship vs. concentration of integration in Git.
 
-Methodological motivation:
 The Pony Factor is computed over `git blame`, which attributes each surviving line to
 whoever wrote it (the *author*). That metric is blind to the gatekeeper role. In Git's
 governance model — patches sent by e-mail and applied by a maintainer — whoever applies
 the patch is recorded as *committer*, not as *author*.
 
-In other words: all the previous analysis measures one axis of concentration (who
-writes) and is structurally unable to measure the other (who decides what gets in).
-This block measures the second axis, using none of the blame data — it goes straight
-to the commit history.
+The blame measures one axis of concentration (who writes) and cannot measure the other
+(who applies). This script measures the second axis from the commit history, without
+the blame data.
 
 Identities: a person is the mailmapped NAME (%aN / %cN), lowercased, the same rule as
 tcc_git_04_trailers.py. Even after .mailmap, some people commit with several addresses
@@ -22,8 +19,6 @@ Dates, all in UTC: what describes writing (authorship) uses the author date; wha
 describes applying (integration) uses the committer date. "Wrote before applying"
 compares the author dates of a person's own commits with the committer date of the
 first commit that person applied.
-
-This is NOT part of cr_rep_pack; it is an extension.
 
 Runs locally against a clone of git/git at 18e66859:
 GIT_REPO=<path to the clone> python3 tcc_git_03_integration.py
@@ -140,15 +135,15 @@ print(f"  as COMMITTER:  {n_comm:>7,} commits ({100*n_comm/tc:5.2f}% of the tota
 print(f"  integration/authorship ratio: {n_comm/max(n_auth,1):.1f}x")
 
 print("\n" + "=" * 74)
-print("4. HHI AND EFFECTIVE NUMBER OF HOLDERS (N_eff = 1/HHI) PER AXIS")
+print("4. PONY FACTOR, HHI AND EFFECTIVE NUMBER OF HOLDERS (N_eff = 1/HHI) PER AXIS")
 print("=" * 74)
 authors_no_merges = Counter(a for a, _, _, _, merge in commits if not merge)
-print(f"\n{'axis':36s} {'HHI':>8s} {'N_eff':>8s}")
+print(f"\n{'axis':36s} {'PF':>4s} {'HHI':>8s} {'N_eff':>8s}")
 for label, counter in [("authorship, commits with merges", authors),
                        ("authorship, commits without merges", authors_no_merges),
                        ("integration, committers", committers)]:
     h = hhi(counter)
-    print(f"{label:36s} {h:8.4f} {1 / h:8.2f}")
+    print(f"{label:36s} {pony(counter):>4} {h:8.4f} {1 / h:8.2f}")
 print("(authorship by blame lines: tcc_git_01_inequality.py)")
 
 print("\n" + "=" * 74)

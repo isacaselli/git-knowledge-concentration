@@ -1,7 +1,7 @@
 """
 Export commit-level metadata (author vs. committer) from a cloned repository.
 
-Why this exists: the cr_rep_pack pipeline is built entirely on `git blame`, which only
+The pipeline of the replication package is built entirely on `git blame`, which only
 records the *author* of each surviving line. In a mailing-list workflow like Git's, the
 person who applies a patch is recorded as the *committer* — a dimension the Pony Factor
 is structurally unable to see. This script exports both fields so that concentration of
@@ -50,8 +50,8 @@ def export(repo_path, output_path):
             if len(parts) != 7:
                 continue
             sha, year, author, committer, parents, author_date, commit_date = parts
-            # a commit with more than one parent is a merge; Junio signs ~20k of these
-            # as author, which badly inflates his authorship share if left unflagged
+            # a commit with more than one parent is a merge, flagged so that counts by
+            # commit can leave merges out
             writer.writerow([sha[:12], year, author.lower(), committer.lower(),
                              len(parents.split()) > 1, author_date, commit_date])
             written += 1

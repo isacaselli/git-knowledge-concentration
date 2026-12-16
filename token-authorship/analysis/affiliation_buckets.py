@@ -22,26 +22,6 @@ BUCKET_BY_KIND = {
 }
 BUCKETS = ["corporate", "provider", "independent", "unknown"]
 
-COLOR = {
-    "corporate": "#2a78d6",    # blue
-    "provider": "#eb6834",     # orange
-    "independent": "#1baf7a",  # aqua
-    "unknown": "#4a3aa7",      # violet
-}
-LABEL_EN = {
-    "corporate": "Corporate (company, consultancy, academic)",
-    "provider": "Free mail provider / ISP",
-    "independent": "Independent (personal or project domain)",
-    "unknown": "Unknown (not in the map)",
-}
-LABEL_PT = {
-    "corporate": "Corporativo (empresa, consultoria, academia)",
-    "provider": "Provedor de e-mail / ISP",
-    "independent": "Independente (domínio pessoal ou de projeto)",
-    "unknown": "Desconhecido (fora do mapa)",
-}
-
-
 def _read(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path)
     df["domain"] = df["domain"].str.strip().str.lower()

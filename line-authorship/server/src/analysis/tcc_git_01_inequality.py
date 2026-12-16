@@ -1,14 +1,12 @@
 """
-TCC — In-depth analysis of Git | Block 1
-Authorship inequality and sensitivity of the Pony Factor to the repository's composition.
+Authorship inequality in Git and sensitivity of the Pony Factor to the repository's composition.
 
-Motivation:
 The Pony Factor is a single cut point on the concentration curve (how many authors
 are needed to cover 50% of the lines). It does not tell apart a project where 23
 authors hold ~2% each from one where 1 author holds 40% and 22 others hold 0.5%.
-Both give PF=23. This block describes the whole curve.
+Both give PF=23. This script describes the whole curve.
 
-Runs in the cr_rep_pack container: docker exec poc-server-1 python /src/analysis/tcc_git_01_inequality.py
+Runs in the container of the replication package: docker exec poc-server-1 python /src/analysis/tcc_git_01_inequality.py
 """
 import ast
 import numpy as np
