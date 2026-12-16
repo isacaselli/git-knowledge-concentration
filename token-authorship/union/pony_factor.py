@@ -4,25 +4,24 @@
 The Pony Factor is the smallest number of people holding more than half of the code. It
 is counted per personid over the code tokens (is_structural = 0) of the union, of each
 language, and of the union without the external libraries kept in the repository
-(compat/regex/ and sha1dc/, which Phase 1 also leaves out): the blame gives their code to
-whoever imported it.
+(compat/regex/ and sha1dc/): the blame gives their code to whoever imported it.
 
-For comparison, the same is counted by line from the line blame of Phase 1 (line-authorship/),
-on the same files, with its authors mapped to personid as in
-the tokenizer validation: by email, then by exact name, then by name without
-accents; authors matched neither way keep their own identity.
+For comparison, the same is counted by line from the line blame of ../../line-authorship,
+on the same files. Its authors are mapped to personid by email, then by exact name, then
+by name without accents; authors matched neither way keep their own identity.
 
 For the union, it also compares the whole distribution by token and by line (Gini, HHI,
-N_eff = 1/HHI, share of the ten largest holders) and the files with Pony Factor 1 among
-those with more than one commit in Phase 1 (the filter of chapter 3).
+N_eff = 1/HHI, share of the ten largest holders), the files with Pony Factor 1 among those
+with more than one commit (the filter of Pilone et al.), and counts the commits of the
+history that still have code tokens in the union.
 
-Needs duckdb (the environment of ../../analysis). Results go to stdout and to
-pony_factor.json next to this script.
+Results go to stdout and to pony_factor.json next to this script.
 """
 import ast
 import json
 import re
 import sqlite3
+import subprocess
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -30,11 +29,13 @@ from pathlib import Path
 import duckdb
 
 HERE = Path(__file__).resolve().parent
-WORKSPACE = HERE.parents[1]
+WORKSPACE = HERE.parent
 UNION = WORKSPACE / "cregit-files-git-c-sh" / "git-dataset.parquet"
 PERSONS = WORKSPACE / "cregit-files-git-sh" / "git-persons.db"  # the same in both runs
-PHASE1_CSV = WORKSPACE.parent / "line-authorship" / "data" / "_raw" / "contributors_git.csv"
-PHASE1_NODES = WORKSPACE.parent / "line-authorship" / "data" / "git.csv"
+LINE_BLAME = WORKSPACE.parent / "line-authorship" / "data" / "_raw" / "contributors_git.csv"
+LINE_NODES = WORKSPACE.parent / "line-authorship" / "data" / "git.csv"
+PINNED = WORKSPACE / "git-pinned.git"
+PIN = "18e66859d87fb4b76599f73460b54f0848c76b16"
 RESULTS = HERE / "pony_factor.json"
 TOP = 10
 MEMORY_LIMIT = "3GB"
@@ -80,9 +81,9 @@ def concentration(counts: Counter) -> dict:
             "top_3_shares": [[person, round(100 * value / total, 2)] for person, value in order[:3]]}
 
 
-def phase1_commits() -> dict:
-    """Commits of each file in the Phase 1 results, for the filter of files with more than one."""
-    rows = PHASE1_NODES.read_text(encoding="utf-8").splitlines()
+def line_commits() -> dict:
+    """Commits of each file in the line results, for the filter of files with more than one."""
+    rows = LINE_NODES.read_text(encoding="utf-8").splitlines()
     header = rows[0].split("·")
     commits = {}
     for row in rows[1:]:
@@ -94,7 +95,7 @@ def phase1_commits() -> dict:
 
 def per_file(tokens: dict, lines: dict) -> dict:
     """Files with Pony Factor 1 in each unit, among those with more than one commit."""
-    commits = phase1_commits()
+    commits = line_commits()
     several = [path for path in tokens if path in lines and commits.get(path, 0) > 1]
     return {
         "files_with_more_than_one_commit": len(several),
@@ -107,8 +108,8 @@ def normalize(name: str) -> str:
     return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower().strip()
 
 
-def phase1_lines(paths: set) -> dict:
-    """Lines per person of each file, from the Phase 1 line blame."""
+def line_blame(paths: set) -> dict:
+    """Lines per person of each file, from the line blame."""
     email_to_person, persons = {}, set()
     with sqlite3.connect(PERSONS) as db:
         for email, person in db.execute("SELECT lcemail, personid FROM emails ORDER BY autcount DESC"):
@@ -119,7 +120,7 @@ def phase1_lines(paths: set) -> dict:
         normalized_person.setdefault(normalize(person), person)
 
     lines = defaultdict(Counter)
-    for row in PHASE1_CSV.read_text(encoding="utf-8").splitlines():
+    for row in LINE_BLAME.read_text(encoding="utf-8").splitlines():
         parts = row.split("·")
         if len(parts) < 7 or parts[-1] != "True":
             continue
@@ -149,7 +150,7 @@ def main() -> int:
             "SELECT file_path, language, personid, count(*) FROM u GROUP BY ALL").fetchall():
         tokens[path][person] += count
         language[path] = lang
-    lines = phase1_lines(set(language))
+    lines = line_blame(set(language))
 
     summary = {"subsets": {}}
     for name, keep in SUBSETS.items():
@@ -159,7 +160,7 @@ def main() -> int:
             by_token.update(tokens[path])
             by_line.update(lines.get(path, {}))
         summary["subsets"][name] = {
-            "files": len(paths), "files_with_phase1_lines": sum(path in lines for path in paths),
+            "files": len(paths), "files_with_line_blame": sum(path in lines for path in paths),
             "by_token": {"pony_factor": pony_factor(by_token), "people": len(by_token),
                          "tokens": sum(by_token.values())},
             "by_line": {"pony_factor": pony_factor(by_line), "people": len(by_line),
@@ -180,6 +181,11 @@ def main() -> int:
         summary["external_libraries"][prefix] = {
             "tokens": sum(count for _, count in holders),
             "top_person": holders[0][0], "top_person_tokens": holders[0][1]}
+    with_tokens = con.execute("SELECT count(DISTINCT original_commit_sha) FROM u").fetchone()[0]
+    in_history = int(subprocess.run(["git", f"--git-dir={PINNED}", "rev-list", "--count", PIN],
+                                    capture_output=True, text=True, check=True).stdout)
+    summary["commits"] = {"with_code_tokens": with_tokens, "in_history": in_history,
+                          "share": round(100 * with_tokens / in_history, 1)}
     print(json.dumps(summary, indent=1))
     RESULTS.write_text(json.dumps(summary, indent=1) + "\n")
     return 0

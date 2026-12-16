@@ -1,0 +1,41 @@
+{
+ "failures": 4,
+ "by_class": {
+  "same token": 3,
+  "token boundaries changed": 1
+ },
+ "cases": [
+  {
+   "file_path": "t/t3703-add-magic-pathspec.sh",
+   "source_line_at_pin": 41,
+   "token": "literal|\":\"",
+   "original_commit_sha": "038e2e5656b13058bc9596ef44647e190e96e493",
+   "token_in_parent": "literal|\":\"",
+   "class": "same token"
+  },
+  {
+   "file_path": "t/t7030-verify-tag.sh",
+   "source_line_at_pin": 209,
+   "token": "op|)",
+   "original_commit_sha": "b42ca35e5c4f792810c08e95676ba63976f4cd02",
+   "token_in_parent": null,
+   "class": "token boundaries changed"
+  },
+  {
+   "file_path": "t/t9902-completion.sh",
+   "source_line_at_pin": 2742,
+   "token": "word|commit",
+   "original_commit_sha": "7d314073488ae81b8f5cdecb4d00a78529fa7dc3",
+   "token_in_parent": "word|commit",
+   "class": "same token"
+  },
+  {
+   "file_path": "t/t9902-completion.sh",
+   "source_line_at_pin": 2842,
+   "token": "heredoc_delim|EOF",
+   "original_commit_sha": "7d314073488ae81b8f5cdecb4d00a78529fa7dc3",
+   "token_in_parent": "heredoc_delim|EOF",
+   "class": "same token"
+  }
+ ]
+}

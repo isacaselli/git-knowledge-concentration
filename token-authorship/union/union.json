@@ -1,0 +1,40 @@
+{
+ "inputs": {
+  "C": {
+   "dataset": "cregit-files-git/git-dataset.parquet",
+   "sha1": "12eabd569e1fa212dd8c28d4c70963ce78dd0272",
+   "rows": 2190844,
+   "code_tokens": 2041440,
+   "files": 983,
+   "people": 1077,
+   "commits": 24231
+  },
+  "Sh": {
+   "dataset": "cregit-files-git-sh/git-dataset.parquet",
+   "sha1": "3bf5c4b6527c70b7d4dac23aff4d2fa557f5d16c",
+   "rows": 1298478,
+   "code_tokens": 961162,
+   "files": 1300,
+   "people": 1015,
+   "commits": 13733
+  }
+ },
+ "checks": {
+  "same columns and types": true,
+  "files in both": 0,
+  "same persons database": true,
+  "commits in both": 5463,
+  "commits in both with different metadata": 0,
+  "C rows missing or extra in the union": 0,
+  "Sh rows missing or extra in the union": 0
+ },
+ "union": {
+  "dataset": "cregit-files-git-c-sh/git-dataset.parquet",
+  "sha1": "ee7e48cae75a8ee307c8ac5f2ea6b250e22525f2",
+  "rows": 3489322,
+  "code_tokens": 3002602,
+  "files": 2283,
+  "people": 1380,
+  "commits": 32510
+ }
+}

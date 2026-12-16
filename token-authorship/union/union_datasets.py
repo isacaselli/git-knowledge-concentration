@@ -16,8 +16,8 @@ Before writing, the script checks that the two datasets can be joined:
 After writing, it checks that the rows of each language in the union are exactly the rows
 of its input.
 
-Needs duckdb (the environment of ../../analysis). Results go to stdout and to union.json
-next to this script; the exit status is 1 when a check fails.
+Results go to stdout and to union.json next to this script; the exit status is 1 when a
+check fails.
 """
 import hashlib
 import json
@@ -29,7 +29,7 @@ from pathlib import Path
 import duckdb
 
 HERE = Path(__file__).resolve().parent
-WORKSPACE = HERE.parents[1]
+WORKSPACE = HERE.parent
 RUNS = {"C": WORKSPACE / "cregit-files-git", "Sh": WORKSPACE / "cregit-files-git-sh"}
 DATASET = "git-dataset.parquet"
 PERSONS = "git-persons.db"

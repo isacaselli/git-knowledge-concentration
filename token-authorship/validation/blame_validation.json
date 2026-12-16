@@ -1,0 +1,16 @@
+{
+ "files": 1244,
+ "code_tokens": 939009,
+ "lines_compared": 252932,
+ "lines_agreeing": 232431,
+ "disagreement_reasons": {
+  "no previous version": 1015,
+  "content already in the previous version": 7121,
+  "whitespace-only change": 8889,
+  "other": 3476
+ },
+ "auto_check": {
+  "pass": 996,
+  "fail": 4
+ }
+}

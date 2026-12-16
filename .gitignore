@@ -3,5 +3,15 @@
 *.out
 *.fls
 *.fdb_latexmk
+poster/poster.pdf
 .venv/
 __pycache__/
+.ipynb_checkpoints/
+token-authorship/cregit/
+token-authorship/cregit-c/
+token-authorship/cregit-files-git/
+token-authorship/cregit-files-git-sh/
+token-authorship/cregit-files-git-c-sh/
+token-authorship/git-pinned.git/
+token-authorship/validation/auto_check_1000.csv
+line-authorship/data/_raw/

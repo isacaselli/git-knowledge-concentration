@@ -1,0 +1,149 @@
+{
+ "subsets": {
+  "C and Sh": {
+   "files": 2283,
+   "files_with_line_blame": 2283,
+   "by_token": {
+    "pony_factor": 12,
+    "people": 1380,
+    "tokens": 3002602
+   },
+   "by_line": {
+    "pony_factor": 13,
+    "people": 1354,
+    "lines": 783179
+   }
+  },
+  "C": {
+   "files": 983,
+   "files_with_line_blame": 983,
+   "by_token": {
+    "pony_factor": 11,
+    "people": 1077,
+    "tokens": 2041440
+   },
+   "by_line": {
+    "pony_factor": 10,
+    "people": 1008,
+    "lines": 440248
+   }
+  },
+  "Sh": {
+   "files": 1300,
+   "files_with_line_blame": 1300,
+   "by_token": {
+    "pony_factor": 18,
+    "people": 1015,
+    "tokens": 961162
+   },
+   "by_line": {
+    "pony_factor": 17,
+    "people": 1018,
+    "lines": 342931
+   }
+  },
+  "C and Sh without external libraries": {
+   "files": 2273,
+   "files_with_line_blame": 2273,
+   "by_token": {
+    "pony_factor": 13,
+    "people": 1380,
+    "tokens": 2928336
+   },
+   "by_line": {
+    "pony_factor": 13,
+    "people": 1354,
+    "lines": 769243
+   }
+  }
+ },
+ "C and Sh concentration": {
+  "by_token": {
+   "gini": 0.9187,
+   "hhi": 0.0279,
+   "n_eff": 35.81,
+   "top_10_share": 46.27,
+   "top_10": [
+    "junio c hamano",
+    "patrick steinhardt",
+    "jeff king",
+    "johannes schindelin",
+    "nguyen thai ngoc duy",
+    "\u00e6var arnfjoro bjarmason",
+    "elijah newren",
+    "derrick stolee",
+    "taylor blau",
+    "jeff hostetler"
+   ],
+   "top_3_shares": [
+    [
+     "junio c hamano",
+     7.8
+    ],
+    [
+     "patrick steinhardt",
+     7.65
+    ],
+    [
+     "jeff king",
+     6.14
+    ]
+   ]
+  },
+  "by_line": {
+   "gini": 0.9124,
+   "hhi": 0.027,
+   "n_eff": 37.01,
+   "top_10_share": 46.03,
+   "top_10": [
+    "patrick steinhardt",
+    "junio c hamano",
+    "jeff king",
+    "elijah newren",
+    "\u00e6var arnfjoro bjarmason",
+    "johannes schindelin",
+    "derrick stolee",
+    "nguyen thai ngoc duy",
+    "taylor blau",
+    "jeff hostetler"
+   ],
+   "top_3_shares": [
+    [
+     "patrick steinhardt",
+     7.86
+    ],
+    [
+     "junio c hamano",
+     6.82
+    ],
+    [
+     "jeff king",
+     6.27
+    ]
+   ]
+  },
+  "same_top_10_people": true,
+  "per_file": {
+   "files_with_more_than_one_commit": 2112,
+   "pf1_by_token": 1496,
+   "pf1_by_line": 1417
+  }
+ },
+ "external_libraries": {
+  "compat/regex/": {
+   "tokens": 51241,
+   "top_person": "\u00e6var arnfjoro bjarmason",
+   "top_person_tokens": 50262
+  },
+  "sha1dc/": {
+   "tokens": 23025,
+   "top_person": "jeff king",
+   "top_person_tokens": 22566
+  }
+ },
+ "commits": {
+  "with_code_tokens": 32510,
+  "in_history": 81925,
+  "share": 39.7
+ }
+}
